@@ -315,6 +315,20 @@ input, select { font-family: inherit; font-size: 15px; }
 .ibx-chev { flex: none; font-size: 18px; line-height: 1; color: var(--chev); margin-left: -2px; }
 .ibx-n { color: var(--sub); }
 .ibx-foot { text-align: center; font-size: 12px; color: var(--sub); padding: 14px 0 4px; }
+/* 股票分割待確認：一檔一張卡片（持股／均價前後對照） */
+.spl-list { display: flex; flex-direction: column; gap: 10px; }
+.spl-it { border: 1px solid var(--divider); border-radius: 14px; padding: 12px 14px; }
+.spl-h { display: flex; align-items: baseline; gap: 7px; }
+.spl-h b { font-size: 16px; }
+.spl-h span { flex: 1; min-width: 0; font-size: 13px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spl-h em { flex: none; margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-ink); }
+.spl-d { margin-top: 2px; font-size: 12px; color: var(--sub); }
+.spl-rows { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.spl-rows > div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.spl-rows span { color: var(--sub); }
+.spl-rows b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.spl-act { margin-top: 12px; display: flex; gap: 8px; }
+.spl-act .btn { flex: 1; }
 .sheet-foot .btn.ibx-undo { color: var(--gain); }
 .ibx-bal { font-size: 12px; color: var(--sub); padding: 0 2px 7px; font-variant-numeric: tabular-nums; }
 .ibx-bal b { color: var(--text); font-weight: 700; }

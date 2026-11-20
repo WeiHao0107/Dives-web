@@ -63,7 +63,7 @@ Market = { tse, otc, rotc, us, crypto, unknown }
 
 | 概念 | 形狀（重點欄位） |
 |------|------------------|
-| 交易 `transactions` | `{ id, symbol, type: 'BUY'|'SELL', shares, price, fee, time, market, name }` |
+| 交易 `transactions` | `{ id, symbol, type: 'BUY'|'SELL'|'STOCK_DIV', shares, price, fee, time, market, name, split? }`；`STOCK_DIV`＝配股（零成本加股）；帶 `split` 的 `STOCK_DIV`＝股票分割（見 §4.5） |
 | 標的中繼 `meta` | `{ code, name, market }` |
 | 報價 `prices` | `{ [symbol]: { price, dailyChange, prevClose } }` |
 | 匯率 `fxRate` | `number`（USD→TWD） |
@@ -112,6 +112,14 @@ Market = { tse, otc, rotc, us, crypto, unknown }
 以移動加權平均成本累計各 symbol：BUY 加股數與成本、SELL 減股數（成本按均價扣抵）。輸出每檔 `{ symbol, name, market, shares, avgCost, lastPrice, marketValue, ... }`。
 
 賣出以「賣出當時」的持股驗證（可回填日期），見 I10。
+
+### 4.5 股票分割（`addSplit` / `pendingSplits`）
+
+- 分割、反分割、面額變更都記成一筆 `{ type: 'STOCK_DIV', split: 比例, shares, price: 0, fee: 0, time: 生效日 00:00（台北） }`；比例＝每 1 股變成幾股（1 拆 5 → `5`、5 併 1 → `0.2`）。**生效日當天的交易視為分割後的股數**。
+- 引擎（`computeAvgCostPosition`、`recomputeRealized`、`firstOversell`）遇到 `split` 一律「股數 × 比例、成本不變」。`shares` 只是「當時多出來的股數」的快取（反分割為負），由 `normalizeSplits` 在每次重算已實現損益時維護，讓不認得 `split` 的程式（舊版、CSV）當成零成本配股也得到相同持股。
+- `addSplit` 拒絕：比例 ≤ 0 或 = 1、生效日前沒有持股、±7 天內已有分割紀錄、反分割後會讓之後的賣出超賣。
+- 偵測（`App.checkSplits`，每日一次）：台股抓 FinMind `TaiwanStockSplitPrice`（全市場一次；比例＝分割前收盤 ÷ 分割後參考價，離整數 2% 內取整數）；美股每七天對目前持有的標的查 Yahoo `events=split`。事件只存在該裝置（`dives_split_events`）；`pendingSplits(events)` 即時算出「生效日前有持股、還沒記錄、沒略過」的，顯示在通知面板置頂與鈴鐺數字。**不自動套用**（使用者記的可能已是分割後的股數）。
+- 歷史價：台股（FinMind `TaiwanStockPrice`）是當時的實際成交價；美股（FinMind `USStockPrice`）是還原分割後的價格。重建走勢／個股走勢／群組走勢對美股把分割前的價格乘回比例（`splitAdjFn`），台股不動。
 
 ### 4.2 現金沖銷 `txCashDelta(tx)`（**不變式**）
 交易對所選現金帳戶餘額的影響：
@@ -221,6 +229,7 @@ netWorthBuckets(snapshots, gran, cashLiab) -> Bucket[]
 - **I22**：歷史換算用當天匯率 —— `fxFn(fx)`：`fx` 給數字則全程同一個匯率，給序列 `[{date, rate}]` 則取該日或之前最近一筆。`symbolSeries`／`buildGroupSeries`／`rebuildSnapshots` 的匯率參數都接受兩者；抓不到歷史匯率（`Api.fetchFxHistory` 回 `[]`）就退回目前匯率。
 - **I23**：年化報酬含期貨（僅在已連結保證金帳戶時）—— `Futures.xirrFlows`：有日期的入出金（`flows`）照日期、其餘入金（＝餘額 − 已實現淨額 − 有紀錄入出金）算在第一筆交易那天、終值為目前權益數；淨流量恆等於期貨總損益。
 - **I27**：取消匯入（`Inbox.undo`）依處理方式而定 —— `'i'`（新增的）刪掉那筆紀錄並沖回現金／保證金，刪不掉（會讓之後的賣出超賣）就整個不動；`'f'`（校正既有手動紀錄的）保留紀錄、只拿掉 `inbox:` 來源標記，所以放回待確認後仍會被 `matchExisting` 認成已輸入、不會重複入帳；`'s'` 只移除處理紀錄。編輯交易時日期沒改 → 保留原本的成交時間（同日多筆的先後不變）。
+- **I28**：股票分割只改股數與均價，**總成本不變**；分割前後的賣出各自用當時的均價算已實現損益。補登、修改或刪除分割前的交易後，持股仍等於「分割前持股 × 比例 ＋ 分割後的買賣」，且分割紀錄的 `shares` 快取同步更新（舊版以股數相加也得到相同持股）。重建走勢：台股分割前用舊股數 × 當時股價；美股分割前的還原價要乘回比例，市值才連續。
 - **I26**：待確認交易帶 `feeEst`（費用為估算值）時，配到既有手動紀錄的校正只改日期並加來源標記，`fee` 保留原值；沒配到的照估算值新增。
 - **I24**：待確認交易配到既有手動紀錄（`Inbox.matchExisting`）時，確認＝校正那筆的日期與費用並加上 `inbox:` 來源標記，不新增；一筆既有紀錄只配一個項目，有來源標記的不再配對。入出金在餘額已與對帳單相符時只補記日期（`addCashFlow({adjust:false})`）。
 - **I25**：隱藏金額時，群組頁與個股頁的金額（`.pv`）一併遮蔽，百分比照常顯示；個股市值走勢的刻度與高低點數字不顯示。
@@ -240,4 +249,4 @@ netWorthBuckets(snapshots, gran, cashLiab) -> Bucket[]
 
 - `exportCsv()`：輸出交易紀錄 + 每日快照，格式與 iOS App 相容，供下載 `portfolio_backup_YYYY-MM-DD.csv`。
 - `importCsv(content)`：解析回 `{ ok, txCount, snapCount, msg? }`。**分段存在才覆蓋**：有交易分段才換交易／已實現，有快照分段才換快照（只含設定等分段的檔案不清資料）。UI 匯入前先確認。無快照時由呼叫端觸發「重建歷史走勢」。
-- 交易第 8 欄 `Account`＝連結現金帳戶名稱（匯入依名稱重連，不重套現金）；快照第 31–35 欄為期貨分項（`Fut*`）。舊版／iOS 檔案缺欄位 → 視為空 / 0。
+- 交易第 8 欄 `Account`＝連結現金帳戶名稱（匯入依名稱重連，不重套現金）；第 9 欄 `Split`＝分割比例（只有分割紀錄有值；舊版忽略這欄、當成配股，持股相同）；快照第 31–35 欄為期貨分項（`Fut*`）。舊版／iOS 檔案缺欄位 → 視為空 / 0。

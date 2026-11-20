@@ -32,9 +32,10 @@ App.Views = (function () {
 
   // 通知鈴鐺（資產/投資頁右上）：有待確認交易 → 顯示筆數（處理完才消失）；否則有未讀通知 → 紅點
   function notifBtnHtml() {
-    const n = App.Inbox ? App.Inbox.pendingCount() : 0;
+    const nSplit = App.pendingSplits ? App.pendingSplits().length : 0;
+    const n = (App.Inbox ? App.Inbox.pendingCount() : 0) + nSplit;
     const mark = n > 0 ? `<span class="ntf-badge">${n > 99 ? '99+' : n}</span>` : S.unreadNotifCount() > 0 ? '<span class="ntf-dot"></span>' : '';
-    return `<button class="ref-btn" id="notif-btn" aria-label="通知${n > 0 ? '，' + n + ' 筆交易待確認' : ''}">${NTF_ICONS.bell}${mark}</button>`;
+    return `<button class="ref-btn" id="notif-btn" aria-label="通知${n > 0 ? '，' + n + ' 筆待確認' : ''}">${NTF_ICONS.bell}${mark}</button>`;
   }
   // ＋ 上方放 🔔（垂直堆疊、右對齊，不重疊）
   // 右上角只放通知鈴鐺；＋ 是右下角的懸浮鈕（fabHtml，放在 .page 最後，不隨清單捲動）
@@ -57,6 +58,7 @@ App.Views = (function () {
     exdiv: NTF_SVG('<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8.5 14.5h3"/>'),
     recurring: NTF_SVG('<path d="M17 3l3 3-3 3"/><path d="M20 6H8a4 4 0 0 0-4 4v1"/><path d="M7 21l-3-3 3-3"/><path d="M4 18h12a4 4 0 0 0 4-4v-1"/>'),
     fut: NTF_SVG('<path d="M4 16.5l5-5 3.5 3.5L20 7.5"/><path d="M14.5 7.5H20V13"/>'),
+    split: NTF_SVG('<path d="M4 12h6"/><path d="M10 12l5-6h5"/><path d="M10 12l5 6h5"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
     bell: NTF_SVG('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
   };
   // 通知面板：每一列同一種樣式（圖示／標題＋說明／時間）；紫色 = 還沒處理或還沒看過。開啟後一般通知全部標為已讀。
@@ -70,6 +72,8 @@ App.Views = (function () {
     const byBroker = App.Inbox ? App.Inbox.pendingByBroker() : [];
     const nPend = byBroker.reduce((a, x) => a + x[1], 0);
     let rows = '';
+    const splits = App.pendingSplits ? App.pendingSplits() : [];
+    if (splits.length) rows += row('split', splits.length + ' 檔股票分割待確認', splits.map(x => esc(x.symbol) + ' ' + C.splitLabel(x.ratio)).join(' · '), '<span class="ntf-go">›</span>', ' new go', ' id="ntf-split" role="button" tabindex="0"');
     const nProc = App.Inbox ? App.Inbox.processedCount() : 0;
     if (nPend) rows += row('inbox', nPend + ' 筆交易待確認', byBroker.map(x => esc(App.Inbox.brokerName(x[0])) + ' ' + x[1]).join(' · '), '<span class="ntf-go">›</span>', ' new go', ' id="ntf-inbox" role="button" tabindex="0"');
     else if (nProc) {
@@ -85,6 +89,84 @@ App.Views = (function () {
     if (cb) cb.addEventListener('click', () => { S.setNotifications([]); UI.closeSheet(); });
     const ib = ov.querySelector('#ntf-inbox');
     if (ib) ib.addEventListener('click', () => { ibx.tab = nPend ? 'pend' : 'done'; openInboxReview(); });
+    const sb = ov.querySelector('#ntf-split');
+    if (sb) sb.addEventListener('click', openSplitReview);
+  }
+
+  /* ---- 股票分割 ----
+   * 待確認：偵測到「持有期間發生分割」的標的，一檔一張卡片（持股與均價的前後對照）→ 調整股數／略過。
+   * 手動記錄：個股頁「⋯」→ 記錄股票分割（偵測不到的市場，或想自己補登） ---- */
+  const splitUnit = mk => shareUnit(mk) || ' 股';
+  function splitApplied(sym, r) {
+    if (App.Sync) App.Sync.markDirty();
+    App.afterDataChange([sym]);
+    // 生效日之後的每日紀錄是用「舊股數 × 新股價」算的 → 重建走勢把那幾天補正
+    if (App.rebuildHistory) App.rebuildHistory().catch(e => console.warn('rebuild after split failed', e));
+    UI.toast(`已調整 ${sym}：${U.formatShares(r.before)} → ${U.formatShares(r.after)} 股`, 'success');
+  }
+  function openSplitReview() {
+    const list = App.pendingSplits ? App.pendingSplits() : [];
+    if (!list.length) { UI.closeSheet(); App.renderCurrent && App.renderCurrent(); return; }
+    const cur = x => (U.normalizeMarketKey(x.market || U.guessMarketBySymbol(x.symbol)) === U.Market.us ? '$' : '');
+    const body = `<div class="spl-list">${list.map((x, i) => `<div class="spl-it">
+        <div class="spl-h"><b>${esc(x.symbol)}</b>${x.name && x.name !== x.symbol ? `<span>${esc(x.name)}</span>` : ''}<em>${C.splitLabel(x.ratio)}</em></div>
+        <div class="spl-d">${x.date} 生效${x.kind ? '・' + esc(x.kind) : ''}</div>
+        <div class="spl-rows">
+          <div><span>持股</span><b>${U.formatShares(x.before)} → ${U.formatShares(x.after)}${splitUnit(x.market)}</b></div>
+          <div><span>均價</span><b>${cur(x)}${U.formatPrice(x.avgBefore)} → ${cur(x)}${U.formatPrice(x.avgAfter)}</b></div>
+        </div>
+        <div class="spl-act"><button class="btn btn-ghost spl-skip" data-i="${i}">略過</button><button class="btn btn-primary spl-ok" data-i="${i}">調整股數</button></div>
+      </div>`).join('')}</div>
+      <div class="set-hint">總成本不變，只調整股數和均價。如果你記的已經是分割後的股數，請按「略過」。</div>`;
+    const ov = UI.openSheet('股票分割待確認', body, '');
+    ov.querySelectorAll('.spl-ok').forEach(b => b.addEventListener('click', () => {
+      const x = list[+b.dataset.i];
+      const r = C.addSplit({ symbolInput: x.symbol, ratio: x.ratio, date: x.date });
+      if (!r.ok) return UI.toast(r.msg, 'error');
+      splitApplied(x.symbol, r);
+      openSplitReview();
+    }));
+    ov.querySelectorAll('.spl-skip').forEach(b => b.addEventListener('click', () => {
+      C.skipSplit(list[+b.dataset.i]);
+      openSplitReview();
+    }));
+  }
+  // 手動記錄分割：N = 整數或小數；分割 → 每 1 股變 N 股、反分割 → 每 N 股併成 1 股
+  function openSplitForm(sym) {
+    const meta = S.metaMap()[sym] || {};
+    const st = { rev: false };
+    const body = `
+      <label class="fld">標的<div class="locked">${esc(sym)}${meta.name && meta.name !== sym ? ' · ' + esc(meta.name) : ''} <span>🔒</span></div></label>
+      <div class="seg seg-wide" id="sp-mode"><button class="seg-btn active" data-v="0">分割（股數變多）</button><button class="seg-btn" data-v="1">反分割（股數變少）</button></div>
+      <label class="fld"><span id="sp-nl">每 1 股變成幾股</span><input class="input" id="sp-n" type="number" inputmode="decimal" placeholder="例如 5"></label>
+      <label class="fld">生效日（恢復交易的第一天）<input class="input" id="sp-date" type="date" value="${U.isoDate()}"></label>
+      <div class="set-hint" id="sp-prev">總成本不變，只調整股數和均價。生效日當天的交易視為分割後的股數。</div>`;
+    const ov = UI.openSheet('記錄股票分割', body, '<button class="btn btn-ghost" id="sp-cancel">取消</button><button class="btn btn-primary" id="sp-ok">記錄</button>');
+    const $ = q => ov.querySelector(q);
+    const ratio = () => { const n = parseFloat($('#sp-n').value); return n > 0 ? (st.rev ? 1 / n : n) : null; };
+    const preview = () => {
+      const r = ratio(), d = $('#sp-date').value, held = d ? C.sharesHeldBefore(sym, d) : 0;
+      $('#sp-prev').textContent = r && Math.abs(r - 1) > 1e-9 && held > 0
+        ? `持股 ${U.formatShares(held)} → ${U.formatShares(Math.round(held * r * 1e6) / 1e6)} 股，總成本不變。生效日當天的交易視為分割後的股數。`
+        : '總成本不變，只調整股數和均價。生效日當天的交易視為分割後的股數。';
+    };
+    ov.querySelectorAll('#sp-mode .seg-btn').forEach(b => b.addEventListener('click', () => {
+      st.rev = b.dataset.v === '1';
+      ov.querySelectorAll('#sp-mode .seg-btn').forEach(x => x.classList.toggle('active', x === b));
+      $('#sp-nl').textContent = st.rev ? '每幾股併成 1 股' : '每 1 股變成幾股';
+      preview();
+    }));
+    $('#sp-n').addEventListener('input', preview);
+    $('#sp-date').addEventListener('change', preview);
+    $('#sp-cancel').addEventListener('click', UI.closeSheet);
+    $('#sp-ok').addEventListener('click', () => {
+      const r = ratio();
+      if (!r) return UI.toast('請輸入分割比例', 'info');
+      const res = C.addSplit({ symbolInput: sym, ratio: r, date: $('#sp-date').value });
+      if (!res.ok) return UI.toast(res.msg, 'info');
+      UI.closeSheet();
+      splitApplied(sym, res);
+    });
   }
 
   /* ---- 匯入的交易：兩頁
@@ -925,12 +1007,12 @@ App.Views = (function () {
         </div>`;
       } else if (e.kind === 'stockdiv') {
         listHtml += `<div class="tx-row" data-kind="stockdiv" data-id="${e.tx.id}">
-          <span class="tx-type evt">配股</span>
+          <span class="tx-type evt">${e.tx.split ? '分割' : '配股'}</span>
           <div class="tx-main">
             <div class="tx-sym">${e.symbol} <span class="h-name">${name}</span></div>
-            <div class="tx-sub">配股 +${U.formatShares(e.tx.shares)}${shareUnit(mmap[e.symbol]?.market)} · ${dstr}</div>
+            <div class="tx-sub">${e.tx.split ? '分割 ' + C.splitLabel(e.tx.split) : '配股'} ${e.tx.shares < 0 ? '−' : '+'}${U.formatShares(Math.abs(e.tx.shares))}${shareUnit(mmap[e.symbol]?.market)} · ${dstr}</div>
           </div>
-          <div class="tx-meta"><div class="tx-amt" style="color:var(--sub)">＋股</div></div>
+          <div class="tx-meta"><div class="tx-amt" style="color:var(--sub)">${e.tx.shares < 0 ? '－股' : '＋股'}</div></div>
         </div>`;
       } else {
         const t = e.tx, conv = convOf(e.symbol);
@@ -975,7 +1057,7 @@ App.Views = (function () {
         if (d) openDividendForm('cash', d, rerender);
       } else if (kind === 'stockdiv') {
         const tx = S.getTransactions().find(t => t.id === id);
-        if (tx) openDividendForm('stock', { id: tx.id, symbol: tx.symbol, name: mmap[tx.symbol]?.name || tx.symbol, market: mmap[tx.symbol]?.market, shares: tx.shares, date: U.isoDate(new Date(tx.time)) }, rerender);
+        if (tx) openDividendForm('stock', { id: tx.id, symbol: tx.symbol, name: mmap[tx.symbol]?.name || tx.symbol, market: mmap[tx.symbol]?.market, shares: tx.shares, split: tx.split, date: U.isoDate(new Date(tx.time)) }, rerender);
       } else {
         const tx = S.getTransactions().find(t => t.id === id);
         if (tx) openTxForm(tx);
@@ -2009,12 +2091,14 @@ App.Views = (function () {
     const svg = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     const body = `<div class="stk-menu">
       ${item('stk-add', svg('<path d="M12 5.5v13M5.5 12h13"/>'), '新增交易', '買進或賣出這一檔')}
+      ${item('stk-split', svg('<path d="M4 12h6"/><path d="M10 12l5-6h5"/><path d="M10 12l5 6h5"/>'), '記錄股票分割', '分割、反分割或面額變更後調整股數')}
       ${item('stk-grp', svg('<path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/>'), '分類群組', g ? '目前：' + esc(g.name) : '目前：未分組')}
       ${item('stk-ren', svg('<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/>'), '重新命名', '改這一檔顯示的名稱')}
       ${item('stk-del', svg('<path d="M5 7h14M10 7V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v2M7 7l1 13h8l1-13"/>'), '刪除此檔', '刪掉這一檔的所有交易與損益', ' danger')}
     </div>`;
     const ov = UI.openSheet(esc(sym), body, '');
     ov.querySelector('#stk-add').addEventListener('click', () => { UI.closeSheet(); openTxForm(null, sym); });
+    ov.querySelector('#stk-split').addEventListener('click', () => openSplitForm(sym));
     ov.querySelector('#stk-grp').addEventListener('click', () => openGroupAssign(sym, onDone));
     ov.querySelector('#stk-ren').addEventListener('click', () => openRename(sym));
     ov.querySelector('#stk-del').addEventListener('click', () =>
@@ -2047,7 +2131,7 @@ App.Views = (function () {
     const topHtml = `<div class="gd-head">
       <button class="gd-back" aria-label="返回">‹</button>
       <div class="gd-title">${esc(sym)}${name ? ` <em>${esc(name)}</em>` : ''}</div>
-      <div class="gd-actions"><button id="stk-more" aria-label="更多：新增交易、分類群組、重新命名、刪除">⋯</button></div>
+      <div class="gd-actions"><button id="stk-more" aria-label="更多：新增交易、記錄股票分割、分類群組、重新命名、刪除">⋯</button></div>
     </div>
     <div class="gd-hero">
       <div class="gd-blk">
@@ -2065,6 +2149,7 @@ App.Views = (function () {
     const rzOf = C.realizedByTxId();
     const txRows = txs.map(t => {
       const d = U.isoDate(new Date(t.time));
+      if (t.split) return `<button class="stk-tx" data-id="${t.id}"><span class="tx-type evt">分</span><span class="stk-txm"><b>分割 ${C.splitLabel(t.split)}（${t.shares < 0 ? '−' : '+'}${U.formatShares(Math.abs(t.shares))}${shareUnit(mk)}）</b><small>${d}</small></span><em></em></button>`;
       if (t.type === 'STOCK_DIV') return `<button class="stk-tx" data-id="${t.id}"><span class="tx-type evt">配</span><span class="stk-txm"><b>配股 +${U.formatShares(t.shares)}${shareUnit(mk)}</b><small>${d}</small></span><em></em></button>`;
       const buy = t.type === 'BUY', rz = !buy ? rzOf[t.id] : null;
       const right = buy ? `NT$ ${U.fmtBanner((t.shares * t.price + (t.fee || 0)) * conv)}`
@@ -2096,7 +2181,7 @@ App.Views = (function () {
     root.querySelectorAll('.stk-tx').forEach(b => b.addEventListener('click', () => {
       const tx = S.getTransactions().find(t => t.id === b.dataset.id);
       if (!tx) return;
-      if (tx.type === 'STOCK_DIV') openDividendForm('stock', { id: tx.id, symbol: tx.symbol, name: meta.name || tx.symbol, market: meta.market, shares: tx.shares, date: U.isoDate(new Date(tx.time)) });
+      if (tx.type === 'STOCK_DIV') openDividendForm('stock', { id: tx.id, symbol: tx.symbol, name: meta.name || tx.symbol, market: meta.market, shares: tx.shares, split: tx.split, date: U.isoDate(new Date(tx.time)) });
       else openTxForm(tx);
     }));
 
@@ -3157,15 +3242,16 @@ App.Views = (function () {
       <label class="fld">標的${symField}</label>
       ${isCash
         ? `<label class="fld">實收金額（美股填已扣稅後淨額）<input class="input" id="dv-amount" type="number" inputmode="decimal" value="${p.amount != null ? p.amount : ''}" placeholder="0"></label>`
+        : p.split ? `<label class="fld">分割比例<div class="locked">${C.splitLabel(p.split)}（當時${p.shares < 0 ? '減少' : '增加'} ${U.formatShares(Math.abs(p.shares))} 股）<span>🔒</span></div></label>`
         : `<label class="fld">配發股數<input class="input" id="dv-shares" type="number" inputmode="decimal" value="${p.shares != null ? p.shares : ''}" placeholder="0"></label>`}
-      <label class="fld">日期<input class="input" id="dv-date" type="date" value="${p.date || today}"></label>
+      <label class="fld">${p.split ? '生效日' : '日期'}<input class="input" id="dv-date" type="date" value="${p.date || today}"${p.split ? ' disabled' : ''}></label>
       ${isCash ? `<label class="fld">導入現金帳戶（選填）
         <select class="input" id="dv-acct"><option value="">不導入（只計入報酬統計）</option></select>
       </label>
       <div class="set-hint">選帳戶 → 股息入帳、淨資產增加；不選 → 只計入含息報酬與股息統計。</div>` : ''}`;
     // 配股(stock)編輯模式僅供檢視/刪除(股數不改,要改則刪除重加) → 不顯示儲存鈕
     const footer = `${editing ? '<button class="btn btn-danger" id="dv-del">刪除</button>' : ''}<button class="btn btn-ghost" id="dv-cancel">取消</button>${(editing && !isCash) ? '' : `<button class="btn btn-primary" id="dv-ok">${editing ? '儲存' : '新增'}</button>`}`;
-    const ov = UI.openSheet(editing ? (isCash ? '編輯現金股利' : '編輯配股') : (isCash ? '新增現金股利' : '新增配股（股票股利）'), body, footer);
+    const ov = UI.openSheet(editing ? (isCash ? '編輯現金股利' : p.split ? '股票分割' : '編輯配股') : (isCash ? '新增現金股利' : '新增配股（股票股利）'), body, footer);
     const $ = s => ov.querySelector(s);
 
     function marketOf() {
@@ -3209,6 +3295,7 @@ App.Views = (function () {
       if (isCash) C.deleteDividend(p.id);
       else { const r = C.deleteTransaction(p.id); if (!r.ok) return UI.toast(r.msg, 'error'); }
       UI.closeSheet(); App.afterDataChange([p.symbol]);
+      if (p.split && App.rebuildHistory) App.rebuildHistory().catch(e => console.warn('rebuild after split delete failed', e));
     }, '刪除'));
 
     if ($('#dv-ok')) $('#dv-ok').addEventListener('click', () => {

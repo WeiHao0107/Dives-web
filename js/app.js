@@ -3,7 +3,7 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v182';
+  App.VERSION = 'v183';
 
   const TAB_ORDER = ['assets', 'portfolio', 'report', 'history', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產
@@ -347,6 +347,48 @@
     return created;
   }
 
+  /* ---- 股票分割偵測 ----
+   * 每日一次：台股一次抓全市場的分割／反分割／面額變更（FinMind）；美股只查目前持有的，七天掃一次（Yahoo 一次一檔）。
+   * 抓到的事件只存在這台裝置（dives_split_events）；「待確認」清單由 C.pendingSplits 即時算（生效日前有持股、還沒記錄、沒略過）。
+   * 不自動改股數：使用者輸入的可能已經是分割後的股數，所以一律在通知裡確認後才套用 */
+  const SPLIT_EV_KEY = 'dives_split_events';
+  function splitCache() {
+    try { const v = JSON.parse(localStorage.getItem(SPLIT_EV_KEY) || '{}') || {}; return { date: v.date || '', usDate: v.usDate || '', tw: Array.isArray(v.tw) ? v.tw : [], us: v.us && typeof v.us === 'object' ? v.us : {} }; }
+    catch (e) { return { date: '', usDate: '', tw: [], us: {} }; }
+  }
+  function splitEvents() { const c = splitCache(); return c.tw.concat(...Object.keys(c.us).map(k => c.us[k] || [])); }
+  function pendingSplits() { return C.pendingSplits(splitEvents()); }
+  async function checkSplits(force) {
+    const today = App.Util.isoDate();
+    const cache = splitCache();
+    if (!force && cache.date === today) return false;
+    const txs = S.getTransactions();
+    if (!txs.length) return false;
+    const mmap = S.metaMap();
+    const mkOf = sym => App.Util.normalizeMarketKey(mmap[sym]?.market || App.Util.guessMarketBySymbol(sym));
+    const firstDate = {};
+    for (const t of txs) { const d = App.Util.isoDate(new Date(t.time)); if (!firstDate[t.symbol] || d < firstDate[t.symbol]) firstDate[t.symbol] = d; }
+    const syms = Object.keys(firstDate);
+    const twSyms = new Set(syms.filter(s => { const m = mkOf(s); return m !== App.Util.Market.us && m !== App.Util.Market.crypto; }));
+    if (twSyms.size) {
+      const from = [...twSyms].map(s => firstDate[s]).sort()[0];
+      const list = await Api.fetchTwSplits(from);
+      if (list) cache.tw = list.filter(e => twSyms.has(e.symbol));   // 抓失敗（null）→ 沿用上次的
+    }
+    const usDue = force || !cache.usDate || C.isoAddDays(cache.usDate, 7) <= today;
+    if (usDue) {
+      const held = C.buildPositions().filter(p => mkOf(p.symbol) === App.Util.Market.us).map(p => p.symbol);
+      const queue = [...held];
+      const worker = async () => { while (queue.length) { const s = queue.shift(); const r = await Api.fetchUsSplits(s, firstDate[s]); if (r) cache.us[s] = r; } };
+      await Promise.all([worker(), worker(), worker()]);
+      for (const k of Object.keys(cache.us)) if (!firstDate[k]) delete cache.us[k];
+      cache.usDate = today;
+    }
+    cache.date = today;
+    try { localStorage.setItem(SPLIT_EV_KEY, JSON.stringify(cache)); } catch (e) { /* 存不了 → 下次再查 */ }
+    return true;
+  }
+
   // 全自動匯入股利（設定預設開啟，每日掃描一次；force 可立即重掃）
   //   台股：FinMind 股利政策(免金鑰) → 現金以「發放日」入帳台幣帳戶、配股以「除權日」加股
   //   美股：Finnhub /stock/dividend(需自填金鑰才生效) → 稅前×(1−預扣稅率)=稅後淨額(USD)入帳美金帳戶
@@ -382,7 +424,7 @@
       let events = [];
       try { events = await Api.fetchTwDividends(sym, firstDate[sym]); } catch (e) { events = []; }
       const divs = S.getDividends();
-      const stockTxs = S.getTransactions().filter(t => t.type === 'STOCK_DIV');
+      const stockTxs = S.getTransactions().filter(t => t.type === 'STOCK_DIV' && !t.split);   // 分割紀錄不算配股
       const name = mmap[sym]?.name || sym, market = mmap[sym]?.market || 'tse';
       for (const ev of events) {
         // 即將除息/除權提醒（7 天內、目前仍有持股；key 去重不重複提醒）
@@ -540,6 +582,8 @@
   App.maybeBackfill = maybeBackfill;
   App.runRecurringPlans = runRecurringPlans;
   App.autoImportDividends = autoImportDividends;
+  App.checkSplits = checkSplits;
+  App.pendingSplits = pendingSplits;
   App.seedDemo = seedDemo;
 
   // 初始化
@@ -638,6 +682,8 @@
         if (nd > 0) { renderCurrent(); UI.toast(`已自動匯入 ${nd} 筆台股股利`, 'success'); }
         else renderCurrent(); // 讓鈴鐺紅點反映新提醒(如即將除息)
       } catch (e) { console.warn('auto dividends failed', e); }
+      // 股票分割偵測（每日一次）：有待確認的 → 鈴鐺出現數字
+      try { if (await checkSplits()) renderCurrent(); } catch (e) { console.warn('split check failed', e); }
       const hasTx = S.getTransactions().length > 0 || (App.Futures && App.Futures.getState().trades.length > 0);
       if (hasTx) await refresh();
       else { // 沒有交易就不會走報價刷新 → 匯率仍要更新（美金帳戶/負債換算用），變了就重繪

@@ -220,6 +220,47 @@ App.Api = (function () {
     } catch (e) { return []; }
   }
 
+  // ---- 股票分割／反分割／面額變更 ----
+  // 回傳升序 [{symbol, date(生效日), ratio(每 1 股變成幾股), kind}]；抓不到 → null（呼叫端沿用上次的結果）
+  //   比例由「分割前收盤 ÷ 分割後參考價」推得；參考價有進位（145.5 → 36.38），所以離整數 2% 內就取整數
+  function splitRatio(before, after) {
+    if (!(before > 0) || !(after > 0)) return null;
+    const r = before / after, snap = v => (Math.abs(v - Math.round(v)) / v <= 0.02 && Math.round(v) >= 2 ? Math.round(v) : null);
+    if (r > 1) { const n = snap(r); return n || Math.round(r * 1e4) / 1e4; }
+    const n = snap(1 / r); return n ? 1 / n : Math.round(r * 1e6) / 1e6;
+  }
+  // 台股：FinMind TaiwanStockSplitPrice（免金鑰，不帶代號 → 一次拿到全市場，一年只有十幾筆）
+  async function fetchTwSplits(startDate) {
+    try {
+      const j = await fetchJson(fmUrl({ dataset: 'TaiwanStockSplitPrice', start_date: startDate || '2015-01-01' }));
+      const out = [];
+      for (const r of fmData(j)) {
+        const ratio = splitRatio(+r.before_price, +r.after_price);
+        if (r.stock_id && r.date && ratio && Math.abs(ratio - 1) > 1e-9) out.push({ symbol: String(r.stock_id).trim().toUpperCase(), date: r.date, ratio, kind: r.type || '分割' });
+      }
+      return out.sort((a, b) => a.date < b.date ? -1 : 1);
+    } catch (e) { return null; }
+  }
+  // 美股：Yahoo chart events（免金鑰；一次一檔）
+  async function fetchUsSplits(symbol, from) {
+    try {
+      const p1 = Math.floor(new Date((from || '2015-01-01') + 'T00:00:00Z').getTime() / 1000);
+      const p2 = Math.floor(Date.now() / 1000) + 86400;
+      const j = await fetchJson('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(symbol) +
+        '?period1=' + p1 + '&period2=' + p2 + '&interval=3mo&events=split');
+      const res = ((j.chart || {}).result || [])[0];
+      if (!res) return null;
+      const out = [];
+      for (const k in ((res.events || {}).splits || {})) {
+        const v = res.events.splits[k] || {};
+        const ts = (v.date ? v.date : +k) * 1000, ratio = v.numerator > 0 && v.denominator > 0 ? v.numerator / v.denominator : null;
+        if (!(ts > 0) || !ratio || Math.abs(ratio - 1) < 1e-9) continue;
+        out.push({ symbol, date: U.isoDate(new Date(ts)), ratio: Math.round(ratio * 1e6) / 1e6, kind: ratio > 1 ? '分割' : '反分割' });
+      }
+      return out.sort((a, b) => a.date < b.date ? -1 : 1);
+    } catch (e) { return null; }
+  }
+
   // ---- 美股股利（需自填 Finnhub 金鑰才啟用）供自動匯入 ----
   // 主來源 Finnhub /stock/dividend(付費方案才有,含發放日);免費方案無權限 → 自動改用
   // Yahoo chart events(免金鑰,CORS 由 fetchText 的 proxy 備援處理;無發放日 → 以除息日入帳)
@@ -686,6 +727,6 @@ App.Api = (function () {
     return results.slice(0, 30);
   }
 
-  return { fetchFxHistory, parseFxHistory, parseBinanceKlines, mergeHistory, fetchText, fetchJson, unwrapJina, misQuote, keepNewer, loadTwUniverse, fetchTwPrice, fetchTwHistory, fetchUsHistory, fetchDailySeries, fetchTwDividends, fetchUsDividends, fetchTwRealtime, fetchUsQuote, fetchCryptoQuotes, fetchCryptoHistory, cacheCgId, fetchFx, refreshPrices, searchSymbols, finnhubKey,
+  return { fetchFxHistory, parseFxHistory, parseBinanceKlines, mergeHistory, fetchText, fetchJson, unwrapJina, misQuote, keepNewer, loadTwUniverse, fetchTwPrice, fetchTwHistory, fetchUsHistory, fetchDailySeries, fetchTwDividends, fetchUsDividends, fetchTwSplits, fetchUsSplits, splitRatio, fetchTwRealtime, fetchUsQuote, fetchCryptoQuotes, fetchCryptoHistory, cacheCgId, fetchFx, refreshPrices, searchSymbols, finnhubKey,
     fetchFuturesDaily, fetchFuturesHistory, refreshFutures, fetchTaifexMargins };
 })();

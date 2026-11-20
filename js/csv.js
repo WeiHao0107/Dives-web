@@ -29,13 +29,14 @@ App.Csv = (function () {
     const mmap = S.metaMap();
 
     // 第 8 欄 Account：連結的現金帳戶名稱（匯入時依名稱重連；舊版/iOS 無此欄）
+    // 第 9 欄 Split：股票分割的比例（每 1 股變成幾股）；只有分割紀錄（Type = STOCK_DIV）有值，舊版忽略這一欄、當成配股也算得對
     const acctName = {}; for (const a of S.getCashAccounts()) acctName[a.id] = String(a.name || '').replace(/,/g, '，');
     lines.push('# TRANSACTIONS');
-    lines.push('Symbol,Market,Type,Shares,Price,Fee,Time,Account');
+    lines.push('Symbol,Market,Type,Shares,Price,Fee,Time,Account,Split');
     const txs = [...S.getTransactions()].sort((a, b) => a.time - b.time);
     for (const t of txs) {
       const market = mmap[t.symbol]?.market || U.Market.unknown;
-      lines.push([t.symbol, market, t.type, t.shares, t.price, t.fee, Math.round(t.time), (t.accountId && acctName[t.accountId]) || ''].join(','));
+      lines.push([t.symbol, market, t.type, t.shares, t.price, t.fee, Math.round(t.time), (t.accountId && acctName[t.accountId]) || '', t.split || ''].join(','));
     }
 
     lines.push('');
@@ -193,7 +194,8 @@ App.Csv = (function () {
         const fee = parseFloat(p[5]) || 0;
         const time = parseInt(p[6], 10) || Date.now();
         if (!sym || (type !== 'BUY' && type !== 'SELL' && type !== 'STOCK_DIV')) continue;
-        parsed.push({ sym, market, type, shares, price, fee, time, acct: (p[7] || '').trim() });
+        const split = type === 'STOCK_DIV' ? parseFloat(p[8]) : NaN;
+        parsed.push({ sym, market, type, shares, price, fee, time, acct: (p[7] || '').trim(), split: split > 0 && split !== 1 ? split : undefined });
       } else {
         if (p.length < 6) continue;
         const sym = U.sanitizeSymbol(p[0]);
@@ -276,6 +278,7 @@ App.Csv = (function () {
       }
       const rec = { id: S.uuid(), symbol: sym, type: t.type, shares: t.shares, price: t.price, fee: t.fee, time: t.time };
       if (t.acct) rec._acct = t.acct; // 帳戶分段寫入後再依名稱換成 id
+      if (t.split) rec.split = t.split; // 股票分割：shares 已是當時多出來的股數，上面當成零成本加股即可
       txOut.push(rec);
     }
     if (hasTx) { S.setTransactions(txOut); S.setRealized(rzOut); }

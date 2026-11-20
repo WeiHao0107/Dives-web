@@ -7,11 +7,17 @@ App.Calc = (function () {
   const U = App.Util;
   const S = App.Store;
 
+  // 股數一律收到小數第 6 位（分割／反分割相乘後不留浮點尾數）
+  const roundSh = x => Math.round(x * 1e6) / 1e6;
+
   // 加權平均成本：BUY 累加；SELL 按當前均價比例扣成本（不改剩餘均價）
+  //   分割（t.split = 每 1 股變成幾股）：股數 × 比例、成本不變。分割紀錄存成 STOCK_DIV（舊版程式當成零成本配股也算得對），
+  //   它的 shares 只是「當時多出來的股數」的快取（normalizeSplits 維護），引擎一律以比例為準
   function computeAvgCostPosition(txs) {
     let shares = 0, cost = 0;
     const sorted = [...txs].sort((a, b) => a.time - b.time);
     for (const t of sorted) {
+      if (t.split) { shares = roundSh(shares * t.split); continue; }
       if (t.type !== 'SELL') {          // BUY 與 STOCK_DIV(配股,零成本)皆累加
         shares += t.shares;
         cost += t.shares * t.price + t.fee;
@@ -212,6 +218,7 @@ App.Calc = (function () {
   function firstOversell(txs) {
     let shares = 0;
     for (const t of [...txs].sort((a, b) => a.time - b.time)) {
+      if (t.split) { shares = roundSh(shares * t.split); continue; }
       if (t.type !== 'SELL') { shares += t.shares; continue; }
       if (t.shares > shares + 1e-9) return { tx: t, held: shares };
       shares -= t.shares;
@@ -262,12 +269,30 @@ App.Calc = (function () {
     return { ok: true, symbol: tx.symbol };
   }
 
+  // 分割紀錄的 shares（當時多出來的股數）跟著前面的交易重算：補登或修改分割前的交易後仍然正確。
+  //   只是給不認得 split 的程式（舊版、CSV）看的快取；有變動才寫回
+  function normalizeSplits(symbol) {
+    const all = S.getTransactions();
+    let shares = 0, changed = false;
+    for (const t of all.filter(x => x.symbol === symbol).sort((a, b) => a.time - b.time)) {
+      if (t.split) {
+        const add = roundSh(shares * (t.split - 1));
+        if (t.shares !== add) { t.shares = add; changed = true; }
+        shares = roundSh(shares * t.split);
+      } else if (t.type !== 'SELL') shares += t.shares;
+      else shares = Math.max(0, shares - t.shares);
+    }
+    if (changed) S.setTransactions(all);
+  }
+
   // 重播某代碼所有交易，重建已實現損益
   function recomputeRealized(symbol) {
+    normalizeSplits(symbol);
     let rz = S.getRealized().filter(r => r.symbol !== symbol);
     const txs = S.getTransactions().filter(t => t.symbol === symbol).sort((a, b) => a.time - b.time);
     let shares = 0, cost = 0;
     for (const t of txs) {
+      if (t.split) { shares = roundSh(shares * t.split); continue; }   // 分割：股數 × 比例，成本不變
       if (t.type !== 'SELL') {          // BUY 與 STOCK_DIV 皆累加
         cost += t.shares * t.price + t.fee;
         shares += t.shares;
@@ -310,6 +335,61 @@ App.Calc = (function () {
     S.setTransactions(txs);
     recomputeRealized(symbol);   // 配股拉低均價 → 除權日之後的賣出損益要重算
     return { ok: true, symbol };
+  }
+
+  /* ---- 股票分割／反分割／面額變更 ----
+   * ratio = 每 1 股變成幾股（1 拆 5 → 5；5 併 1 → 0.2）。生效日當天的交易視為分割後的股數。
+   * 存成一筆 STOCK_DIV：{ split: ratio, shares: 當時多出來的股數, price: 0, fee: 0, time: 生效日 00:00（台北） } */
+  function splitLabel(ratio) {
+    const n = v => String(Math.round(v * 1e4) / 1e4);
+    return ratio >= 1 ? '1 拆 ' + n(ratio) : n(1 / ratio) + ' 併 1';
+  }
+  function addSplit({ symbolInput, ratio, date }) {
+    const symbol = U.sanitizeSymbol(symbolInput);
+    ratio = +ratio;
+    if (!symbol || !date || !(ratio > 0) || Math.abs(ratio - 1) < 1e-9) return { ok: false, msg: '請輸入正確的代碼、生效日與分割比例' };
+    const time = new Date(date + 'T00:00:00+08:00').getTime();
+    const txs = S.getTransactions();
+    if (txs.some(t => t.symbol === symbol && t.split && Math.abs(t.time - time) <= 7 * 864e5)) return { ok: false, msg: '這次分割已經記錄過了' };
+    const before = sharesHeldBefore(symbol, date);
+    if (!(before > 0)) return { ok: false, msg: '生效日之前沒有持股，不需要記錄分割' };
+    const tx = { id: S.uuid(), symbol, type: 'STOCK_DIV', split: ratio, shares: roundSh(before * (ratio - 1)), price: 0, fee: 0, time };
+    const bad = firstOversell([...txs.filter(t => t.symbol === symbol), tx]);   // 反分割後股數變少 → 之後的賣出不能超賣
+    if (bad) return { ok: false, msg: oversellMsg(bad, null) };
+    txs.push(tx);
+    S.setTransactions(txs);
+    recomputeRealized(symbol);
+    return { ok: true, symbol, id: tx.id, before, after: roundSh(before * ratio) };
+  }
+
+  // 偵測到、但還沒處理的分割：events = [{symbol, date, ratio, kind?}]（Api.fetchTwSplits／fetchUsSplits 的結果）
+  //   只留「生效日之前有持股、還沒記錄過（±7 天內沒有分割紀錄）、也沒按過略過」的；回傳加上 name／before／after／avgBefore／avgAfter
+  const SPLIT_SKIP_KEY = 'dives_split_skip';
+  function splitSkips() { try { return JSON.parse(localStorage.getItem(SPLIT_SKIP_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function skipSplit(ev) { const m = splitSkips(); m[ev.symbol + '@' + ev.date] = 1; try { localStorage.setItem(SPLIT_SKIP_KEY, JSON.stringify(m)); } catch (e) { /* 存不了就下次再問 */ } }
+  function pendingSplits(events) {
+    const txs = S.getTransactions(), skip = splitSkips(), mmap = S.metaMap(), out = [];
+    const bySym = {};
+    for (const t of txs) (bySym[t.symbol] = bySym[t.symbol] || []).push(t);
+    for (const ev of events || []) {
+      const mine = bySym[ev.symbol];
+      if (!mine || !(ev.ratio > 0) || Math.abs(ev.ratio - 1) < 1e-9 || skip[ev.symbol + '@' + ev.date]) continue;
+      const time = new Date(ev.date + 'T00:00:00+08:00').getTime();
+      if (mine.some(t => t.split && Math.abs(t.time - time) <= 7 * 864e5)) continue;
+      const pos = computeAvgCostPosition(mine.filter(t => U.isoDate(new Date(t.time)) < ev.date));
+      if (!(pos.shares > 1e-9)) continue;
+      out.push(Object.assign({}, ev, { name: (mmap[ev.symbol] && mmap[ev.symbol].name) || ev.symbol, market: mmap[ev.symbol] && mmap[ev.symbol].market,
+        before: pos.shares, after: roundSh(pos.shares * ev.ratio), avgBefore: pos.avgCost, avgAfter: pos.avgCost / ev.ratio }));
+    }
+    return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  }
+
+  // 美股的歷史價是「還原分割後」的價格（分割前每一天的價都已經除以比例）；台股歷史價是當時的實際成交價。
+  //   所以用歷史價回推美股的市值時，要把價格乘回去：回傳 (代號, 日期) → 該日之後所有分割比例的乘積（沒有分割 → 1）
+  function splitAdjFn(txs) {
+    const by = {};
+    for (const t of txs) if (t.split) (by[t.symbol] = by[t.symbol] || []).push({ date: U.isoDate(new Date(t.time)), r: t.split });
+    return (sym, ds) => { const a = by[sym]; if (!a) return 1; let f = 1; for (const x of a) if (x.date > ds) f *= x.r; return f; };
   }
 
   // 股利換算 TWD 的共用判斷
@@ -632,6 +712,7 @@ App.Calc = (function () {
     const acc = S.getAccount();
     const realized = S.getRealized();
     const txDate = t => U.isoDate(new Date(t.time));
+    const splitAdj = splitAdjFn(txs);
 
     const firstDate = txDate([txs[0], ftrades[0]].filter(Boolean).sort((a, b) => a.time - b.time)[0]);
     const today = U.isoDate();
@@ -671,7 +752,7 @@ App.Calc = (function () {
         if (shares <= 1e-9) continue;
         const cost = shares * avgCost;
         const market = U.normalizeMarketKey(mmap[sym] ? mmap[sym].market : U.guessMarketBySymbol(sym));
-        const price = last[sym] != null ? last[sym] : avgCost; // 歷史收盤（無則用成本）
+        const price = last[sym] != null ? last[sym] * (market === U.Market.us ? splitAdj(sym, ds) : 1) : avgCost; // 歷史收盤（無則用成本）；美股還原分割
         const mv = price * shares;
         if (market === U.Market.crypto) {
           s.cryptoMarketValueTwd += mv * rate; s.cryptoCostBasisTwd += cost * rate; s.cryptoUnrealizedPnlTwd += (mv - cost) * rate;
@@ -816,7 +897,9 @@ App.Calc = (function () {
     const mmap = S.metaMap();
     const codes = [...set];
     const txDate = t => U.isoDate(new Date(t.time));
-    const isUsd = sym => { const m = U.normalizeMarketKey(mmap[sym] ? mmap[sym].market : U.guessMarketBySymbol(sym)); return m === U.Market.us || m === U.Market.crypto; };
+    const mkOf = sym => U.normalizeMarketKey(mmap[sym] ? mmap[sym].market : U.guessMarketBySymbol(sym));
+    const isUsd = sym => { const m = mkOf(sym); return m === U.Market.us || m === U.Market.crypto; };
+    const splitAdj = splitAdjFn(txs);
     const ptr = {}, last = {};
     codes.forEach(c => { ptr[c] = 0; last[c] = null; });
     const start = new Date(txDate(txs[0]) + 'T00:00:00+08:00');
@@ -832,7 +915,7 @@ App.Calc = (function () {
       for (const sym in bySym) {
         const { shares, avgCost } = computeAvgCostPosition(bySym[sym]);
         if (shares <= 1e-9) continue;
-        const price = last[sym] != null ? last[sym] : avgCost; // 無歷史價 → 成本估算
+        const price = last[sym] != null ? last[sym] * (mkOf(sym) === U.Market.us ? splitAdj(sym, ds) : 1) : avgCost; // 無歷史價 → 成本估算；美股還原分割
         const conv = isUsd(sym) ? rate : 1;
         mv += price * shares * conv;
         cost += avgCost * shares * conv;
@@ -923,12 +1006,14 @@ App.Calc = (function () {
     const usd = mk === U.Market.us || mk === U.Market.crypto;
     const txDate = t => U.isoDate(new Date(t.time));
     const arr = (hist && hist[symbol]) || [];
+    const splitAdj = mk === U.Market.us ? splitAdjFn(txs) : null;   // 美股歷史價還原分割（見 splitAdjFn）
     const start = new Date(txDate(txs[0]) + 'T00:00:00+08:00'), end = new Date(U.isoDate() + 'T00:00:00+08:00');
     const points = [], idxOf = {}, upto = [];
-    let ptr = 0, last = null, ti = 0;
+    let ptr = 0, raw = null, last = null, ti = 0;
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
       const ds = U.isoDate(d);
-      while (ptr < arr.length && arr[ptr].date <= ds) { last = arr[ptr].close; ptr++; }
+      while (ptr < arr.length && arr[ptr].date <= ds) { raw = arr[ptr].close; ptr++; }
+      last = raw != null && splitAdj ? raw * splitAdj(symbol, ds) : raw;
       while (ti < txs.length && txDate(txs[ti]) <= ds) upto.push(txs[ti++]);
       const { shares, avgCost } = computeAvgCostPosition(upto);
       const has = shares > 1e-9;
@@ -1359,7 +1444,7 @@ App.Calc = (function () {
   return {
     computeAvgCostPosition, buildPositions, buildSummary,
     addTransaction, updateTransaction, deleteTransaction, recomputeRealized, realizedByTxId, firstOversell,
-    addStockDividend, dividendsTotalTwd, dividendsBetween, dividendsUpTo, addDividend, updateDividend, deleteDividend, sharesHeldBefore,
+    addStockDividend, addSplit, splitLabel, pendingSplits, skipSplit, normalizeSplits, dividendsTotalTwd, dividendsBetween, dividendsUpTo, addDividend, updateDividend, deleteDividend, sharesHeldBefore,
     deleteSymbol, saveTodaySnapshot, makeSnapshot, rebuildSnapshots, assetsSummary, leverageSummary, allocation, calendarPnl, groupCalendarPnl, groupPnl, symbolSeries, fxFn, capitalBase, athInfo, txCashDelta, cashLiabTwd,
     netWorthBuckets, findAbsurdFees, repairFees, buildGroupSeries, tradingStats, scopedStats, xirrRate, buildXirrFlows, portfolioXirr,
     recurringDueDates, isoAddDays, priceOnOrBefore, planFee, applyLiabilityPayment, investedBetween, feesSummary,
