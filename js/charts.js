@@ -723,7 +723,7 @@ App.Charts = (function () {
       s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v ? wanLabel(v) : '0'}</text>`;
     let anyEst = false;
     years.forEach((r, i) => {
-      const on = r.year === opts.selected, x0 = L + i * slot + (slot - bw * 2 - gap) / 2;
+      const on = opts.allOn || r.year === opts.selected, x0 = L + i * slot + (slot - bw * 2 - gap) / 2;
       s += `<g opacity="${on ? 1 : 0.4}">`;
       [['inc', r.inc, act(r.inc, r.incActual)], ['exp', r.exp, act(r.exp, r.expActual)]].forEach(([k, v, a], j) => {
         const x = x0 + j * (bw + gap), fill = `style="fill:var(--c-${k})"`;
@@ -735,7 +735,7 @@ App.Charts = (function () {
         } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
         if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${Math.round(v / 10000)}</text>`;
       });
-      s += `</g><text class="xl${on ? ' on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      s += `</g><text class="xl${on && !opts.allOn ? ' on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
       s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
     });
     const items = ['<span class="lg"><i style="background:var(--c-inc)"></i>收入</span>', '<span class="lg"><i style="background:var(--c-exp)"></i>支出</span>'];

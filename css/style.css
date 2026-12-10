@@ -1025,18 +1025,18 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .imp-foot .btn { flex: 1; }
 .imp-foot .btn:disabled { opacity: 0.45; }
 
-/* 記帳 v188：三個主分頁，內容不足一頁時才由外框捲動 */
+/* 記帳 v188：首頁與年度頁，內容超過一頁時才由外框捲動 */
 .page-full.lg-fit { display: flex; flex-direction: column; padding: 12px 14px 12px; overflow-y: auto; gap: 10px; }
 .lg-fit > * { flex-shrink: 0; }
 .lg-fit > .card, .lg-fit > .seg, .lg-fit > .tx-bar, .lg-fit > .chips { margin-bottom: 0; }
 .lg-top { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.lg-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: var(--sub); }
+.lg-fit > .topbar { padding-bottom: 0; }
 .lg-top .seg { flex: 1; min-width: 0; width: auto; margin: 0; }
 .lg-top .seg-btn { padding: 6px 8px; }
 .lg-top .nw-eye { flex: none; width: 34px; height: 34px; margin: 0; border-radius: 50%; border: 1px solid var(--divider); background: var(--card); color: var(--primary); justify-content: center; }
 .lg-top .add-wrap { flex: none; }
-.yr-pill { flex: none; white-space: nowrap; padding: 5px 10px; border-radius: 16px; background: var(--soft); font-size: 12px; font-weight: 700; }
-.lg-year-line { display: flex; align-items: center; justify-content: space-between; }
-.lg-year-line small, .lg-where .card-h small { font-size: 11px; color: var(--sub); }
+.lg-where .card-h small { font-size: 11px; color: var(--sub); }
 .lg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
 .lg-tiles > div { padding: 9px 3px; border-radius: 12px; background: var(--soft); }
 .lg-tile-label { font-size: 12px; color: var(--sub); }
@@ -1065,14 +1065,9 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-table-head, .lg-year-row { display: grid; grid-template-columns: 50px repeat(3, minmax(0, 1fr)) 48px; align-items: center; text-align: right; column-gap: 4px; padding: 5px 8px; }
 .lg-table-head { height: 30px; font-size: 11px; color: var(--sub); }
 .lg-year-row { width: 100%; min-height: 44px; border-top: 1px solid var(--divider); font-size: 12px; }
-.lg-year-row.on { background: var(--soft); font-weight: 800; }
 .lg-year-row > *, .lg-table-head > * { min-width: 0; }
 .lg-year-row > :first-child, .lg-table-head > :first-child { text-align: left; }
 .lg-year-cell { font-size: 12px; }
 .lg-year-cell small { display: block; font-size: 9px; font-weight: 500; color: var(--sub); line-height: 1.2; }
 .lg-money b { display: block; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
 .lg-money small { display: block; font-size: 11px; font-weight: 500; white-space: nowrap; }
-.lg-breakdown .lg-table-head, .lg-breakdown .lg-year-row { grid-template-columns: 50px repeat(var(--cols), minmax(0, 1fr)); }
-.lg-breakdown .lg-year-row { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
-.lg-breakdown.lg-tight .lg-year-row { font-size: 12px; }
-.lg-breakdown .pv { white-space: nowrap; }
