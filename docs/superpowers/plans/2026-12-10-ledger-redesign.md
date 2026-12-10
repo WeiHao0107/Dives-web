@@ -1,0 +1,92 @@
+# 記帳三個分頁重新設計（v188）Implementation Plan
+
+**Goal:** 記帳的「總覽｜明細｜統計」重新設計：每個分頁在 iPhone 18 Pro（402×874，主畫面開啟時內容區約 402×720）剛好一個畫面；金額以「萬」顯示；不再推估全年；修掉分類按鈕列的捲軸白線。
+
+**Spec:** `docs/superpowers/specs/2026-12-10-ledger-design.md` §17（本檔是它的細節）。
+
+**Tech:** 原生 JS（IIFE 掛在 `window.App`）、無建置、無第三方套件。測試：`npm test`（`node --test tests/*.test.js`，目前 378 個全過）。
+
+## Global Constraints
+
+- 只動 `js/ledger.js`、`js/views-ledger.js`、`js/charts.js`、`css/style.css`、`js/app.js`（版號）、`sw.js`（快取名）、`tests/`。不動同步、匯入、備份、其他分頁的行為。
+- 介面文字一律繁體中文；不加說明性的長句（使用者先前要求移除過）。
+- 金額一律包在 `<span class="pv">`（隱私模式遮罩靠它）；顏色用既有 CSS 變數（`--g-fixed/--g-daily/--g-quality/--g-special`、`--c-inc`、`--c-exp`、`UI.pnlColor`：漲紅跌綠）。
+- 深色與淺色主題都要正常（`:root[data-theme="dark"]`）。
+- 不用 `position: fixed` 做新東西；不新增相依套件；不 push、不合併。
+- 每個 Task 結束跑 `npm test` 全過後 commit（訊息用繁體中文，結尾不加任何署名行）。
+
+## 定案的設計
+
+**口徑（不推估）**：往年＝整年實際數字；今年（還沒過完）＝已過完月份 1–N 月的實際累計，標「1–N月」。今年的年增和去年同期（1–N 月）比，往年的年增和前一年整年比。「同期／全年」切換整個拿掉。
+
+**共用外框**（三個分頁都一樣，取代現在的 `nw-hero` 年份列與右下角懸浮 ＋）：
+
+```
+[ 總覽 | 明細 | 統計 ]              (眼睛)(通知)(＋)
+```
+
+- 分頁列在最上方（`flex:1`），右邊三顆 34px 圓鈕：隱私眼睛 `#lg-eye`、通知（沿用 `V().addWithRefreshHtml()` 裡的鈕）、新增 `#lg-add`（沿用 `bindCommon` 的綁定；主頁不再呼叫 `V().fabHtml`）。
+- 頁面容器：`.page-full` 加 class `lg-fit` → `display:flex; flex-direction:column; padding:12px 14px 12px; overflow-y:auto`。內容放得下時不捲動，放不下（小螢幕）才捲。大類／細項內頁、匯入預覽、對應表維持原本可捲的 `.page-full`。
+
+**年份選擇**：不再是頁首的 ‹ 年 ›。改成一顆小標籤 `<button class="yr-pill" id="ly-year" data-act="yearpick">2026 年 ▾</button>`，點了用 `V().openChooser('年份', [...], 目前值, cb)` 選（選項＝有任何紀錄的年份，新到舊）。位置：總覽在三格數字上方那一列的左邊（右邊放「1–11月」或「資料不完整」小字）；明細是分類按鈕列的第一顆；統計不放（點表格的列就是選年份）。
+
+**總覽**（由上到下；`待確認` 列有才出現）：
+
+1. 年份列：`yr-pill` ＋ 右側小字。
+2. 三格並排 `.lg-tiles`（等寬、`--soft` 底、置中）：`收入`、`支出`、`存下 35%`（標題後面接儲蓄率，沒有收入時不接）。每格：標題 12px、金額 17px 粗體（`84.4萬`）、年增 11.5px（收入與支出用百分比 `▲ 4.8%`，存下用金額差 `▲ 1.4萬`；不可比時「—」）。
+3. 圖表卡 `.lg-chart`（`flex:1; min-height:150px`）：標題「每年收入 vs 支出」，`App.Charts.yearPairs` 畫每年兩根，選到的年份實色、其他淡色；點某一年切到那一年。圖要填滿卡片剩餘高度（見 Task 2 的 `height` 選項）。不再有「推估」字樣與淺色推估段。
+4. 「支出花在哪」卡 `.lg-where`：標題列右邊小字「黑線＝去年同期」（選到的不是今年時寫「黑線＝前一年」；沒有可比年份時不顯示）。四大類各一列（有未分類金額時多一列）：色點、名稱、金額（萬）、年增％；下面一條橫條，長度＝金額 ÷（今年與比較年所有大類金額的最大值），同一刻度上用 2px 直線標出比較年的金額。整列可點 → 進該大類內頁（`data-act="grp"`）。
+
+總覽不再有：四張大類卡片與展開的細項、結餘／儲蓄率／股息橫幅、大筆支出前五名。
+
+**明細**：外框 → 搜尋列（照舊）→ 按鈕列：`yr-pill`、`全部 N`、四大類、最後一顆排序鈕 `data-act="sort"`（`日期` ⇄ `金額`，目前是金額時 active）→ 清單 `#lg-res`（`flex:1; min-height:0; overflow-y:auto`，只有它捲）。金額排序時不分日期標題，整個是一張卡、金額大到小。搜尋或只看待確認時跨所有年份（照舊）。`.chips` 的橫向捲軸要藏起來（`scrollbar-width:none` 與 `::-webkit-scrollbar{display:none}`），這條規則是全站共用的 `.chips`。
+
+**統計**：外框 → 表 A → 切換 `[ 支出分類 | 收入來源 ]`（`lv.sview`，預設支出分類）→ 表 B。兩張表都是「一年一列、新到舊」，點一列＝選那一年（該列加重顯示，留在統計分頁）。
+
+- 表 A 欄位：`年｜收入｜支出｜存下｜儲蓄率`。金額格兩行：金額（`84.4萬`，13.5px 粗體）＋年增（11px；收入／支出用％，存下用金額差；儲蓄率格只有一行）。年份格：年份，下面小字「1–11月」或「不完整」。列高約 44px。
+- 表 B：支出分類＝四大類（有未分類才多一欄）；收入來源＝`[...L.INCOME_TYPES, '股息']` 中任一年有金額的。每格一行金額（萬），列高約 34px。超過四欄時字級降到 12px。
+- 六年以內不捲；更多時靠 `lg-fit` 的捲動。
+
+**金額格式** `wanStr(v)`：`|v| < 50` → `0`；`|v| ≥ 1000 萬` → 不帶小數（`1,234萬`）；其餘一位小數（`84.4萬`）。負數前面加 `−`。
+
+**股息**：照現在的做法由畫面層從 `App.Calc.dividendsBetween(from,to).total` 加進收入與 `byInc['股息']`；往年取整年，今年取到 N 月底；比較年同口徑。
+
+## Task 1：`L.yearTable`（不推估的逐年資料）
+
+**Files:** `js/ledger.js`、`tests/ledgerAgg.test.js`
+
+**Produces:** `App.Ledger.yearTable(tx, cov) → Array<{ year, s, cmp, partial, months }>`（舊到新）
+
+- `ys = years(tx, cov)`；`live = ys.length > 0 && yearSummary(tx, cov, 最後一年, 'full').estimated === true`。
+- 第 i 年：`partial = live && i === 最後`；`mode = partial ? 'same' : 'full'`；`s = yearSummary(tx, cov, ys[i], mode)`；`cmp = i === 0 ? null : yearSummary(tx, cov, ys[i-1], mode)`；`months = s.months`。
+- 任何一列的 `s.estimated` 都必須是 `false`。
+
+**Tests（加在 `tests/ledgerAgg.test.js`，沿用該檔既有的建資料寫法）：**
+
+1. 三個年度、今年過完 5 個月：前兩年 `partial === false` 且 `s.exp` 等於整年實際總和；今年 `partial === true`、`months === 5`、`s.exp` 等於 1–5 月實際總和（不是 ×12/5）；今年的 `cmp.exp` 等於去年 1–5 月總和；第二年的 `cmp.exp` 等於第一年整年總和；第一年 `cmp === null`。
+2. 今年一個完整月份都沒有（一月初）：回傳只到去年，全部 `partial === false`。
+3. 涵蓋期間剛好到 12/31（最後一年 12 個月都完整）：最後一年 `partial === false`。
+4. 沒有資料：回傳 `[]`。
+
+先寫測試確認失敗，再實作，`npm test` 全過後 commit：「記帳：新增不推估的逐年資料 yearTable」。
+
+## Task 2：三個分頁改版
+
+**Files:** `js/views-ledger.js`、`js/charts.js`、`css/style.css`、`js/app.js`、`sw.js`、`tests/ledgerCharts.test.js`
+
+- `model()` 改用 `L.yearTable`：`rows = table.map(x => x.s)`、`cmps = table.map(x => x.cmp)`，股息照「定案的設計」加進 `s` 與 `cmp`；回傳 `{ tx, cov, all, sel, ys, rows, cmps, table, idx, r, prev(=cmps[idx]), partial, n }`。移除 `lv.ymode`、`toggleHtml`、`ymode` 動作、所有「推估」字樣。年增一律用 `r` 對 `cmps[idx]`（任一邊 `incomplete` → 不可比）。大類／細項內頁同樣改用這組資料（`yearBars` 不再傳 `actual`，標籤不加「推估」）。
+- 新增 `lv.sort`（`'date'|'amt'`）、`lv.sview`（`'exp'|'inc'`），`reset()` 一併歸零；`lv.open` 不再使用可刪。
+- `App.Charts.yearPairs(container, opts)` 加選項 `opts.height`（數字，預設 196）取代寫死的 `H`；畫面層在卡片進 DOM 後用圖表容器的 `clientHeight`（下限 120）傳入。其餘畫法不變。`tests/ledgerCharts.test.js` 加一個測試：傳 `height: 260` 時 `viewBox` 是 `0 0 319 260`，不傳時仍是 `0 0 319 196`。
+- `css/style.css`：新增 `lg-fit`、`lg-top`、`yr-pill`、`lg-tiles`、`lg-chart`、`lg-where`、統計兩張表（可沿用或取代 `.yt*`）的樣式；刪掉不再使用的 `.gcard/.g-head/.ring*/.g-*`、`.ly-two/.ly-c/.ly-k/.ly-num/.ly-yoy`、`.yt*` 等（先 grep 確認沒有其他地方用）；`.chips` 藏捲軸。
+- `js/app.js`：`App.VERSION = 'v188'`；`sw.js`：`CACHE = 'dives-v188'`。
+- 沒有資料時的空畫面：保留原文字與匯入按鈕，＋ 改成畫面上方外框右邊的那顆（沒有分頁列時只放 ＋）。
+
+**檢查方式（寫在回報裡）：** `npm test` 全過；用 `node -e` 或 grep 確認 `views-ledger.js` 內不再出現「推估」「ymode」「fabHtml」。commit：「v188: 記帳三個分頁重新設計（年份標籤、三格收支、一年一列的統計、不推估）」。
+
+## Review Focus
+
+1. 只有一個年度：所有年增顯示「—」，「黑線」說明不出現，統計表只有一列。
+2. 選到的年份沒有任何完整月份（只在 `all` 不在 `ys`）：總覽顯示「這一年的資料不滿一個完整的月份」，明細仍可看。
+3. 某大類今年 0、去年有金額：橫條長度 0、黑線仍在；年增顯示 ▼ 100.0%。
+4. 金額超過一千萬與負的存下：`wanStr` 不溢出格子（`1,234萬`、`−3.2萬`）。
+5. 隱私模式：新畫面所有金額都在 `.pv` 內。
