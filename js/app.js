@@ -166,7 +166,7 @@
       // 手動重新整理時先做雲端同步（雙向：遠端較新則拉、本機較新則推）
       if (doSync && App.Sync && App.Sync.enabled()) {
         const r = await App.Sync.pull();
-        if (r.changed) renderCurrent();
+        if (r.changed || r.ledgerChanged) renderCurrent();   // 記帳文件被別台更新也要重畫
       }
       await Api.refreshPrices(symbols);
       futuresAlerts();
@@ -663,7 +663,7 @@
       let syncFailed = false;
       if (App.Sync && App.Sync.enabled()) {
         const r = await App.Sync.pull();
-        if (r.changed) renderCurrent();
+        if (r.changed || r.ledgerChanged) renderCurrent();   // 記帳文件被別台更新也要重畫
         syncFailed = !!r.error;
       }
       // 定期定額/繳款：拉取雲端後執行（lastRun 已同步 → 不會多裝置重複扣）
@@ -698,7 +698,7 @@
   async function foregroundSync() {
     if (App.Sync && App.Sync.enabled()) {
       const r = await App.Sync.pull();
-      if (r.changed) renderCurrent();
+      if (r.changed || r.ledgerChanged) renderCurrent();   // 記帳文件被別台更新也要重畫
     }
     const ts = S.getPricesTs();
     if (!ts || Date.now() - ts > 600000) refresh();

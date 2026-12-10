@@ -1,7 +1,7 @@
 /* =========================================================================
  * sync.js — GitHub Gist 雲端自動同步
  *
- * 機制：所有資料打包成一份 JSON 存到使用者自己 GitHub 的「私人 Gist」。
+ * 機制：投資與記帳各存一份 JSON，放在使用者自己 GitHub 的同一個「私人 Gist」。
  *   - 開啟 / 回到前景：自動 pull（遠端較新則覆蓋本機）
  *   - 資料變動：自動 push（延遲 2 秒去抖動）
  *   - 記住「上次同步時的雲端版本」(remoteTs) 與本機是否有未上傳變更 (dirty)，不靠各裝置時鐘比新舊：
@@ -22,8 +22,15 @@ App.Sync = (function () {
     'dives_cash_accounts', 'dives_liabilities', 'dives_groups', 'dives_group_map', 'dives_recurring', 'dives_dividends', 'dives_futures', 'dives_leverage',
     'dives_inbox_done', 'dives_inbox_cfg'];   // 待確認交易的處理紀錄與設定（收件匣內容本身在 Gist 的另一個檔，見 inbox.js）
   const FILENAME = 'dives-portfolio.json';
+  const LEDGER_FILE = 'dives-ledger.json';
   const K = { token: 'dives_sync_token', gist: 'dives_sync_gist', localTs: 'dives_sync_local_ts',
     remoteTs: 'dives_sync_remote_ts', dirty: 'dives_sync_dirty', conflict: 'dives_sync_conflict' };
+  const LEDGER_K = { localTs: 'dives_sync_ledger_local_ts', remoteTs: 'dives_sync_ledger_remote_ts',
+    dirty: 'dives_sync_ledger_dirty', conflict: 'dives_sync_ledger_conflict' };
+  const PORTFOLIO = { keys: K, filename: FILENAME, app: 'dives', getData, applyData, hasLocal: hasLocalData };
+  const LEDGER = { keys: LEDGER_K, filename: LEDGER_FILE, app: 'dives-ledger', getData: getLedgerData,
+    applyData: applyLedgerData, hasLocal: hasLocalLedger };
+  function documentFor(doc) { return doc === 'ledger' ? LEDGER : PORTFOLIO; }
 
   let statusCb = null;
   function onStatus(cb) { statusCb = cb; }
@@ -34,12 +41,12 @@ App.Sync = (function () {
   function setToken(t) { if (t) localStorage.setItem(K.token, t); else localStorage.removeItem(K.token); }
   function gistId() { return localStorage.getItem(K.gist) || ''; }
   function setGistId(id) { if (id) localStorage.setItem(K.gist, id); else localStorage.removeItem(K.gist); }
-  function localTs() { return +localStorage.getItem(K.localTs) || 0; }
-  function setLocalTs(t) { localStorage.setItem(K.localTs, String(t)); }
-  function lastRemote() { const v = localStorage.getItem(K.remoteTs); return v == null ? null : +v; }
-  function setLastRemote(t) { localStorage.setItem(K.remoteTs, String(t)); }
-  function isDirty() { return localStorage.getItem(K.dirty) === '1'; }
-  function setDirty(v) { if (v) localStorage.setItem(K.dirty, '1'); else localStorage.removeItem(K.dirty); }
+  function localTs(doc = PORTFOLIO) { return +localStorage.getItem(doc.keys.localTs) || 0; }
+  function setLocalTs(t, doc = PORTFOLIO) { localStorage.setItem(doc.keys.localTs, String(t)); }
+  function lastRemote(doc = PORTFOLIO) { const v = localStorage.getItem(doc.keys.remoteTs); return v == null ? null : +v; }
+  function setLastRemote(t, doc = PORTFOLIO) { localStorage.setItem(doc.keys.remoteTs, String(t)); }
+  function isDirty(doc = PORTFOLIO) { return localStorage.getItem(doc.keys.dirty) === '1'; }
+  function setDirty(v, doc = PORTFOLIO) { if (v) localStorage.setItem(doc.keys.dirty, '1'); else localStorage.removeItem(doc.keys.dirty); }
 
   // 決策（純函式，可測）：remoteTs=雲端 updatedAt（無雲端=null）；last=上次同步時的雲端版本（舊版裝置=null）
   function decide({ remoteTs, last, dirty, localTs, hasLocal }) {
@@ -65,6 +72,25 @@ App.Sync = (function () {
     catch (e) { return false; }
   }
 
+  // 記帳保留原始 JSON 字串；格式錯誤不能當成「雲端沒有檔案」而覆蓋掉。
+  function parseLedgerData(data) {
+    if (typeof data !== 'string') throw new Error('Invalid ledger data');
+    const state = JSON.parse(data);
+    if (state != null && (state.v !== 1 || !Array.isArray(state.tx))) throw new Error('Invalid ledger state');
+    return state;
+  }
+  function getLedgerData() {
+    const data = localStorage.getItem('dives_ledger');
+    parseLedgerData(data);
+    return data;
+  }
+  function applyLedgerData(data) { parseLedgerData(data); localStorage.setItem('dives_ledger', data); }
+  function hasLocalLedger() {
+    const data = localStorage.getItem('dives_ledger');
+    const state = data == null ? null : parseLedgerData(data);
+    return !!state && state.tx.length > 0;
+  }
+
   // ---- GitHub API（直連，CORS 支援）----
   async function gh(path, opts) {
     opts = opts || {};
@@ -85,17 +111,27 @@ App.Sync = (function () {
     const id = gistId();
     if (id) { try { return await gh('/gists/' + id); } catch (e) { /* 失效則改用搜尋 */ } }
     const list = await gh('/gists?per_page=100');
-    for (const g of (list || [])) {
-      if (g.files && g.files[FILENAME]) { setGistId(g.id); return await gh('/gists/' + g.id); }
-    }
+    // 保留原有投資 Gist 的搜尋優先序；只有記帳的使用者也能換裝置同步。
+    const g = (list || []).find(g => g.files && g.files[FILENAME]) || (list || []).find(g => g.files && g.files[LEDGER_FILE]);
+    if (g) { setGistId(g.id); return await gh('/gists/' + g.id); }
     return null;
   }
 
-  async function readGistContent(g, name) {
+  async function readGistContent(g, name, strict = false) {
     const f = g.files && g.files[name || FILENAME];
     if (!f) return null;
     let content = f.content;
-    if (f.truncated && f.raw_url) content = await (await fetch(f.raw_url)).text();
+    if (f.truncated && f.raw_url) {
+      const r = await fetch(f.raw_url);
+      if (strict && !r.ok) throw new Error('Ledger read failed: HTTP ' + r.status);
+      content = await r.text();
+    }
+    if (strict) {
+      const remote = JSON.parse(content);
+      if (!remote || remote.app !== 'dives-ledger' || remote.version !== 1 || !Number.isFinite(remote.updatedAt)) throw new Error('Invalid ledger document');
+      parseLedgerData(remote.data);
+      return remote;
+    }
     try { return JSON.parse(content); } catch (e) { return null; }
   }
 
@@ -104,32 +140,43 @@ App.Sync = (function () {
     const g = await findGist();
     return { g, remote: g ? await readGistContent(g) : null };
   }
-  async function writeRemote(id) {
-    const ts = Math.max(Date.now(), (lastRemote() || 0) + 1);
-    const content = JSON.stringify({ app: 'dives', version: 1, updatedAt: ts, data: getData() });
-    const files = {}; files[FILENAME] = { content };
+  async function writeRemote(id, doc = PORTFOLIO) {
+    const ts = Math.max(Date.now(), (lastRemote(doc) || 0) + 1);
+    const content = JSON.stringify({ app: doc.app, version: 1, updatedAt: ts, data: doc.getData() });
+    const files = {}; files[doc.filename] = { content };
     if (id) await gh('/gists/' + id, { method: 'PATCH', body: { files } });
     else { const g = await gh('/gists', { method: 'POST', body: { description: 'Dives 投資追蹤同步資料', public: false, files } }); setGistId(g.id); }
-    setLastRemote(ts); setLocalTs(ts); setDirty(false);
+    setLastRemote(ts, doc); setLocalTs(ts, doc); setDirty(false, doc);
     return ts;
   }
-  function applyRemote(remote) {
-    applyData(remote.data);
+  function applyRemote(remote, doc = PORTFOLIO) {
+    doc.applyData(remote.data);
     const rTs = remote.updatedAt || 0;
-    setLastRemote(rTs); setLocalTs(rTs); setDirty(false);
+    setLastRemote(rTs, doc); setLocalTs(rTs, doc); setDirty(false, doc);
   }
   // 衝突：本機版本另存（設定頁可改用），套用雲端
-  function keepConflict(remote) {
-    try { localStorage.setItem(K.conflict, JSON.stringify({ savedAt: Date.now(), data: getData() })); } catch (e) {}
-    applyRemote(remote);
+  function keepConflict(remote, doc = PORTFOLIO) {
+    try { localStorage.setItem(doc.keys.conflict, JSON.stringify({ savedAt: Date.now(), data: doc.getData() })); } catch (e) { if (doc === LEDGER) throw e; }
+    applyRemote(remote, doc);
     if (App.Store && App.Store.pushNotification) App.Store.pushNotification({ type: 'sync', title: '同步衝突', body: '另一台裝置也改過資料，已採用雲端版本；本機版本已另存，可到 設定 › 雲端同步 改用。' });
     if (App.UI) App.UI.toast('另一台裝置也改過資料，已採用雲端版本（本機版本已另存）', 'error');
   }
 
-  // 同步一次：讀雲端 → 依 decide 套用 / 上傳 / 衝突處理。回傳 { changed, conflict? }
+  async function syncDocument(id, remote, doc) {
+    const act = decide({ remoteTs: remote ? (remote.updatedAt || 0) : null, last: lastRemote(doc), dirty: isDirty(doc), localTs: localTs(doc), hasLocal: doc.hasLocal() });
+    let changed = false, conflict = false;
+    if (act === 'apply') { applyRemote(remote, doc); changed = true; }
+    else if (act === 'conflict') { keepConflict(remote, doc); changed = true; conflict = true; }
+    // 只傳遞這次找到或剛建立的 id，不能沿用本機已失效的 Gist。
+    else if (act === 'push') { await writeRemote(id, doc); if (!id) id = gistId(); }
+    else if (remote) setLastRemote(remote.updatedAt || 0, doc);
+    return { changed, conflict, id };
+  }
+
+  // 同步一次只讀一個 Gist；記帳失敗不能改變投資文件的結果。
   let running = null;
   function syncOnce() {
-    if (!enabled()) return Promise.resolve({ changed: false });
+    if (!enabled()) return Promise.resolve({ changed: false, ledgerChanged: false });
     if (running) return running;
     running = (async () => {
       setStatus('syncing');
@@ -138,15 +185,15 @@ App.Sync = (function () {
         // 待確認交易的收件匣：同一個 Gist 的另一個檔（排程腳本寫入，App 只讀）。讀失敗不影響主資料同步
         let inboxChanged = false;
         if (g && App.Inbox) { try { inboxChanged = App.Inbox.setFromRemote(await readGistContent(g, App.Inbox.FILENAME)); } catch (e) { console.warn('inbox read failed', e); } }
-        const act = decide({ remoteTs: remote ? (remote.updatedAt || 0) : null, last: lastRemote(), dirty: isDirty(), localTs: localTs(), hasLocal: hasLocalData() });
-        let changed = false, conflict = false;
-        if (act === 'apply') { applyRemote(remote); changed = true; }
-        else if (act === 'conflict') { keepConflict(remote); changed = true; conflict = true; }
-        else if (act === 'push') await writeRemote(g ? g.id : '');
-        else if (remote) setLastRemote(remote.updatedAt || 0);
+        const { changed, conflict, id } = await syncDocument(g ? g.id : '', remote, PORTFOLIO);
+        let ledgerChanged = false;
+        try {
+          const ledger = g ? await readGistContent(g, LEDGER_FILE, true) : null;
+          ledgerChanged = (await syncDocument(id, ledger, LEDGER)).changed;
+        } catch (e) { console.warn('ledger sync failed', e); }
         setStatus('synced:' + (lastRemote() || localTs()));
-        return { changed: changed || inboxChanged, conflict };
-      } catch (e) { console.warn('sync failed', e); setStatus('error:' + e.message); return { changed: false, error: e.message }; }
+        return { changed: changed || inboxChanged, conflict, ledgerChanged };
+      } catch (e) { console.warn('sync failed', e); setStatus('error:' + e.message); return { changed: false, error: e.message, ledgerChanged: false }; }
       finally { running = null; }
     })();
     return running;
@@ -155,29 +202,52 @@ App.Sync = (function () {
   const pull = syncOnce;
 
   let pushTimer = null;
-  function schedulePush() { if (!enabled()) return; clearTimeout(pushTimer); pushTimer = setTimeout(() => { syncOnce().then(r => { if (r.changed && App.renderCurrent) App.renderCurrent(); }); }, 2000); }
-  function markDirty() { if (!enabled()) return; setDirty(true); setLocalTs(Date.now()); schedulePush(); }
+  function schedulePush() { if (!enabled()) return; clearTimeout(pushTimer); pushTimer = setTimeout(() => { syncOnce().then(r => { if ((r.changed || r.ledgerChanged) && App.renderCurrent) App.renderCurrent(); }); }, 2000); }
+  function markDirty(name) {
+    const doc = documentFor(name);
+    try { if (!enabled()) return; setDirty(true, doc); setLocalTs(Date.now(), doc); schedulePush(); }
+    catch (e) { if (doc !== LEDGER) throw e; console.warn('ledger dirty failed', e); }
+  }
 
   // 衝突另存的本機版本
-  function conflictInfo() { try { const c = JSON.parse(localStorage.getItem(K.conflict) || 'null'); return c && c.data ? { savedAt: c.savedAt } : null; } catch (e) { return null; } }
-  async function useConflictLocal() {
-    const c = JSON.parse(localStorage.getItem(K.conflict) || 'null');
-    if (!c || !c.data) return { ok: false };
-    applyData(c.data);
-    localStorage.removeItem(K.conflict);
-    const { g } = await readRemote();
-    await writeRemote(g ? g.id : '');  // 使用者明確選擇本機版本 → 覆蓋雲端
-    return { ok: true };
+  function conflictInfo(name) {
+    const doc = documentFor(name);
+    try { const c = JSON.parse(localStorage.getItem(doc.keys.conflict) || 'null'); return c && c.data ? { savedAt: c.savedAt } : null; }
+    catch (e) { if (doc === LEDGER) console.warn('ledger conflict read failed', e); return null; }
   }
-  function dismissConflict() { localStorage.removeItem(K.conflict); }
+  async function useConflictLocal(name) {
+    const doc = documentFor(name);
+    try {
+      const c = JSON.parse(localStorage.getItem(doc.keys.conflict) || 'null');
+      if (!c || !c.data) return { ok: false };
+      doc.applyData(c.data);
+      if (doc === PORTFOLIO) localStorage.removeItem(doc.keys.conflict);
+      const g = doc === PORTFOLIO ? (await readRemote()).g : await findGist();
+      await writeRemote(g ? g.id : '', doc);  // 使用者明確選擇本機版本 → 覆蓋雲端
+      if (doc === LEDGER) localStorage.removeItem(doc.keys.conflict);
+      return { ok: true };
+    } catch (e) { if (doc !== LEDGER) throw e; console.warn('ledger conflict restore failed', e); return { ok: false }; }
+  }
+  function dismissConflict(name) {
+    const doc = documentFor(name);
+    try { localStorage.removeItem(doc.keys.conflict); }
+    catch (e) { if (doc !== LEDGER) throw e; console.warn('ledger conflict dismiss failed', e); }
+  }
+
+  // 設定頁顯示用：這份文件還有沒有未上傳的變更、上次同步到的雲端版本（記帳同步失敗只記在 console，要有地方看得到）
+  function docStatus(name) { const doc = documentFor(name); return { dirty: isDirty(doc), remoteTs: lastRemote(doc) }; }
 
   // ---- 啟用 / 停用 ----
   async function enable(t) {
     setToken(t); setGistId(''); localStorage.removeItem(K.remoteTs);
+    try { localStorage.removeItem(LEDGER_K.remoteTs); } catch (e) { console.warn('ledger sync reset failed', e); }
     return await pull(); // 遠端有→採用較新；遠端無→以本機建立
   }
-  function disable() { setToken(''); setGistId(''); [K.localTs, K.remoteTs, K.dirty].forEach(k => localStorage.removeItem(k)); }
+  function disable() {
+    setToken(''); setGistId(''); [K.localTs, K.remoteTs, K.dirty].forEach(k => localStorage.removeItem(k));
+    for (const k of Object.values(LEDGER_K)) { try { localStorage.removeItem(k); } catch (e) { console.warn('ledger sync reset failed', e); } }
+  }
 
   return { onStatus, enabled, token, gistId, getData, pull, pushNow, schedulePush, markDirty, enable, disable,
-    decide, conflictInfo, useConflictLocal, dismissConflict };
+    LEDGER_FILE, syncOnce, decide, conflictInfo, useConflictLocal, dismissConflict, docStatus };
 })();
