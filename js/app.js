@@ -3,15 +3,15 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v183';
+  App.VERSION = 'v184';
 
-  const TAB_ORDER = ['assets', 'portfolio', 'report', 'history', 'settings'];
+  const TAB_ORDER = ['assets', 'portfolio', 'report', 'ledger', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產
-  let currentTab = (() => { try { return sessionStorage.getItem('dives_tab') || 'assets'; } catch (e) { return 'assets'; } })();
+  let currentTab = (() => { try { const t = sessionStorage.getItem('dives_tab') || 'assets'; return t === 'history' ? 'portfolio' : t; } catch (e) { return 'assets'; } })();   // 舊版的 'history' 分頁已改成投資分頁內的子頁
   const TABS = [
     { id: 'portfolio', label: '持倉', icon: '📊' },
     { id: 'report', label: '報表', icon: '📋' },
-    { id: 'history', label: '歷史', icon: '📈' },
+    { id: 'ledger', label: '記帳', icon: '🧾' },
     { id: 'settings', label: '設定', icon: '⚙️' },
   ];
 
@@ -20,7 +20,7 @@
     switch (tab) {
       case 'portfolio': V.portfolio(root); break;
       case 'assets': V.assets(root); break;
-      case 'history': V.history(root); break;
+      case 'ledger': App.ViewsLedger.render(root); break;
       case 'report': V.report(root); break;
       case 'settings': V.settings(root); break;
     }
@@ -48,7 +48,7 @@
     try { sessionStorage.setItem('dives_tab', id); } catch (e) {}
     renderCurrent();
   }
-  function goTab(id) { if (id === 'assets' && V.resetAssetsNav) V.resetAssetsNav(); if (id === 'report' && V.resetReportNav) V.resetReportNav(); if (id === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav(); if (id === 'settings' && V.resetSettingsNav) V.resetSettingsNav(); if (id === 'history' && V.resetHistoryNav) V.resetHistoryNav(); switchTab(id); }
+  function goTab(id) { if (id === 'assets' && V.resetAssetsNav) V.resetAssetsNav(); if (id === 'report' && V.resetReportNav) V.resetReportNav(); if (id === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav(); if (id === 'settings' && V.resetSettingsNav) V.resetSettingsNav(); if (id === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset(); switchTab(id); }
 
   // 左右滑：互動式換頁（內容跟著手指移動，放開時吸附到新頁或回彈）
   function initSwipe() {
@@ -89,6 +89,7 @@
           if (tab === 'report' && V.resetReportNav) V.resetReportNav();
           if (tab === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav();
           if (tab === 'settings' && V.resetSettingsNav) V.resetSettingsNav();
+          if (tab === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset();
           currentTab = tab; try { sessionStorage.setItem('dives_tab', tab); } catch (e) {}
           t.remove();
           renderCurrent();                          // slideDir 為 null → 不再疊加動畫
@@ -568,7 +569,8 @@
     }
     S.setSnapshots(snaps);
     C.saveTodaySnapshot();
-    if (App.Sync) App.Sync.markDirty();
+    S.setLedger(App.Ledger.demoState(new Date().getFullYear()));   // 記帳示範資料
+    if (App.Sync) { App.Sync.markDirty(); App.Sync.markDirty('ledger'); }
     renderCurrent();
   }
 
@@ -613,7 +615,7 @@
         if (b.dataset.tab === 'report' && V.resetReportNav) V.resetReportNav();
         if (b.dataset.tab === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav();
         if (b.dataset.tab === 'settings' && V.resetSettingsNav) V.resetSettingsNav();
-        if (b.dataset.tab === 'history' && V.resetHistoryNav) V.resetHistoryNav();   // 直接點「歷史」→ 離開群組模式
+        if (b.dataset.tab === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset();
         switchTab(b.dataset.tab);
       }));
 

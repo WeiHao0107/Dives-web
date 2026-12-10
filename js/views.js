@@ -27,8 +27,8 @@ App.Views = (function () {
 
   /* ===================== 投資（市場分類卡，沿用資產頁風格）===================== */
   // pf.open：各市場展開狀態（可同時展開多個）；預設全收合。排序固定依市值（大→小）
-  const pf = { detailFut: false, open: null, catChart: null, allocSel: null, detailSym: null };   // detailSym：個股頁（從投資分頁點進來）
-  function resetPortfolioNav() { pf.detailSym = null; pf.catChart = null; pf.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
+  const pf = { detailFut: false, open: null, catChart: null, allocSel: null, detailSym: null, sub: null };   // detailSym：個股頁（從投資分頁點進來）
+  function resetPortfolioNav() { pf.sub = null; if (hist.group) leaveGroupHist(); pf.detailSym = null; pf.catChart = null; pf.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
 
   // 通知鈴鐺（資產/投資頁右上）：有待確認交易 → 顯示筆數（處理完才消失）；否則有未讀通知 → 紅點
   function notifBtnHtml() {
@@ -479,6 +479,7 @@ App.Views = (function () {
   }
 
   function portfolio(root) {
+    if (pf.sub === 'history') return history(root);   // 歷史是投資分頁內的子頁
     if (pf.catChart) return metricChartPage(root, pf.catChart, () => { pf.catChart = null; portfolio(root); });
     if (pf.detailFut) return App.ViewsFutures.page(root, () => { pf.detailFut = false; portfolio(root); });
     if (pf.detailSym) return stockDetail(root, pf.detailSym, { get: () => pf.detailSym, close: () => { pf.detailSym = null; }, render: () => portfolio(root) });
@@ -515,6 +516,7 @@ App.Views = (function () {
         <div class="nw-day" style="color:${UI.pnlColor(day)}">${arrow} ${U.fmtWhole(Math.abs(day))} (${Math.abs(dayPct).toFixed(2)}%)</div>
       </div>
       <div class="nw-btns">
+        <button class="hist-pill" id="pf-hist-btn" aria-label="交易紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>歷史</button>
         ${addWithRefreshHtml()}
       </div>
     </div>`;
@@ -586,6 +588,8 @@ App.Views = (function () {
 
     // 事件
     bindRefresh(root);
+    const histBtn = root.querySelector('#pf-hist-btn');
+    if (histBtn) histBtn.addEventListener('click', () => { pf.sub = 'history'; portfolio(root); });
     // 股利已改由「設定 → 自動匯入台股股利」全自動處理，＋ 直接開交易表單
     const addBtn = root.querySelector('#pf-add-btn');
     if (addBtn) addBtn.addEventListener('click', () => openTxForm(null));
@@ -775,7 +779,8 @@ App.Views = (function () {
   function openGroupSells(gid) {
     if (!hist.group) hist.prev = { txFilter: hist.txFilter, search: hist.search, type: hist.type, from: hist.from, to: hist.to };
     Object.assign(hist, { txFilter: 'all', search: '', type: 'sell', from: null, to: null, group: gid });
-    App.switchTab('history');
+    pf.sub = 'history';
+    App.switchTab('portfolio');
   }
   function leaveGroupHist() { if (hist.prev) Object.assign(hist, hist.prev); hist.group = null; hist.prev = null; }
   // 直接點底部「歷史」分頁 → 回到一般的歷史頁（不帶群組篩選）
@@ -978,7 +983,8 @@ App.Views = (function () {
     const filterOn = hist.type !== 'all' || hist.txFilter !== 'all' || hist.from || hist.to;
     const divCell = totalDiv > 0 ? `<div class="hs-cell"><div class="hs-k">股息</div><div class="hs-v" style="color:${UI.pnlColor(1)}">+${sumCur} ${U.fmtKMBB(totalDiv)}</div></div>` : '';
     const grpBar = grp ? `<div class="hist-grp"><button class="gd-back" id="hist-back" aria-label="返回${esc(grp.name)}">‹</button><div class="hist-grp-t"><b>${esc(grp.name)}</b><span>${hist.type === 'sell' ? '賣出紀錄' : hist.type === 'buy' ? '買入紀錄' : hist.type === 'div' ? '股利紀錄' : '全部紀錄'}</span></div></div>` : '';
-    fixedEl.innerHTML = `${grpBar}<div class="tx-bar">
+    const topBar = grp ? '' : `<div class="topbar"><button class="back" id="hist-top-back">‹ 投資</button><span class="tb-t">交易紀錄</span><span class="tb-r"></span></div>`;
+    fixedEl.innerHTML = `${grpBar}${topBar}<div class="tx-bar">
       <input class="input search" id="tx-search" placeholder="搜尋代碼或名稱" value="${esc(hist.search)}">
       <button class="tx-funnel${filterOn ? ' on' : ''}" id="tx-funnel" aria-label="篩選"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg></button>
     </div>
@@ -1044,7 +1050,8 @@ App.Views = (function () {
     listHtml += `</div>`;
     scrollEl.innerHTML = listHtml;
 
-    { const hb = fixedEl.querySelector('#hist-back'); if (hb) hb.addEventListener('click', () => { leaveGroupHist(); App.switchTab('assets'); }); }
+    { const hb = fixedEl.querySelector('#hist-back'); if (hb) hb.addEventListener('click', () => { leaveGroupHist(); pf.sub = null; App.switchTab('assets'); }); }
+    { const tb = fixedEl.querySelector('#hist-top-back'); if (tb) tb.addEventListener('click', () => { pf.sub = null; App.renderCurrent(); }); }
     const se = fixedEl.querySelector('#tx-search');
     se.addEventListener('input', e => { hist.search = e.target.value; });
     se.addEventListener('change', () => histTx(fixedEl, scrollEl));

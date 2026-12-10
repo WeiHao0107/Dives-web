@@ -1,13 +1,14 @@
 /* =========================================================================
  * sw.js — Service Worker：App 殼層採「網路優先」（永遠拿最新，離線才用快取）
  * ======================================================================= */
-const CACHE = 'dives-v183';
+const CACHE = 'dives-v184';
 const SHELL = [
   './',
   './index.html',
   './css/style.css',
   './js/util.js',
   './js/store.js',
+  './js/ledger.js',
   './js/futures.js',
   './js/calc.js',
   './js/inbox.js',
@@ -19,6 +20,7 @@ const SHELL = [
   './js/auth.js',
   './js/views.js',
   './js/views-futures.js',
+  './js/views-ledger.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
