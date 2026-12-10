@@ -185,5 +185,143 @@ App.Ledger = (function () {
     return String(n || '').replace(/\s+-\s+(?:卡號(?:尾碼|末四碼)\s*[:：]?\s*\d{4}|[*＊xX•●]{2,}\d{4}|\d{4,})\s*$/, '').trim();
   }
 
-  return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc };
+  // 以年月與曆日直接運算，避免時區或夏令時間改變月份邊界。
+  function shiftMonth(ym, offset) {
+    const n = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + offset;
+    return String(Math.floor(n / 12)).padStart(4, '0') + '-' + String(n % 12 + 1).padStart(2, '0');
+  }
+
+  function monthEnd(ym) {
+    const year = +ym.slice(0, 4), month = +ym.slice(5, 7);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return ym + '-' + days[month - 1];
+  }
+
+  function nextDay(d) {
+    const ym = d.slice(0, 7);
+    return d === monthEnd(ym) ? shiftMonth(ym, 1) + '-01' : ym + '-' + String(+d.slice(8, 10) + 1).padStart(2, '0');
+  }
+
+  function coverage(state) {
+    const source = (state.imports || []).filter(x => x.from && x.to && x.from <= x.to).map(x => [x.from, x.to]);
+    const manual = (state.tx || []).filter(x => x.src === 'manual').map(x => x.d).sort();
+    if (manual.length) source.push([manual[0], manual[manual.length - 1]]);
+    source.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+    const ranges = [];
+    for (const [from, to] of source) {
+      const last = ranges[ranges.length - 1];
+      // 日期區間包含首尾；相鄰的兩天之間沒有資料缺口。
+      if (last && from <= nextDay(last[1])) {
+        if (to > last[1]) last[1] = to;
+      } else ranges.push([from, to]);
+    }
+    return { ranges, through: ranges.length ? ranges[ranges.length - 1][1] : null };
+  }
+
+  function monthHasData(ym, cov) {
+    return cov.ranges.some(([from, to]) => from <= monthEnd(ym) && to >= ym + '-01');
+  }
+
+  function monthComplete(ym, cov) {
+    return cov.ranges.some(([from, to]) => from <= ym + '-01' && to >= monthEnd(ym));
+  }
+
+  function coveredMonths(cov) {
+    const months = new Set();
+    for (const [from, to] of cov.ranges) {
+      for (let ym = from.slice(0, 7); ym <= to.slice(0, 7); ym = shiftMonth(ym, 1)) months.add(ym);
+    }
+    return [...months].sort();
+  }
+
+  function summarize(tx) {
+    const result = { exp: 0, inc: 0, count: 0, byGroup: { fixed: 0, daily: 0, quality: 0, special: 0, none: 0 }, bySub: {}, byInc: {} };
+    for (const t of tx) {
+      if (t.k === 'exp') {
+        const group = t.g || 'none', sub = group + '|' + t.s;
+        result.exp += t.a;
+        result.byGroup[group] += t.a;
+        result.bySub[sub] = (result.bySub[sub] || 0) + t.a;
+      } else if (t.k === 'inc') {
+        result.inc += t.a;
+        result.byInc[t.s] = (result.byInc[t.s] || 0) + t.a;
+      } else continue;
+      result.count++;
+    }
+    return result;
+  }
+
+  function monthSummary(tx, ym) {
+    return summarize(tx.filter(t => t.d.slice(0, 7) === ym));
+  }
+
+  function monthCompare(tx, ym, cov) {
+    const partial = !monthComplete(ym, cov);
+    const throughDay = partial && cov.through ? +cov.through.slice(8, 10) : null;
+    const prevMonth = shiftMonth(ym, -1);
+    const prev = summarize(tx.filter(t => t.d.slice(0, 7) === prevMonth && (!partial || (throughDay !== null && +t.d.slice(8, 10) <= throughDay)))).exp;
+    return { prev, partial, throughDay };
+  }
+
+  function monthlyAverage(tx, cov) {
+    const months = coveredMonths(cov).filter(ym => monthComplete(ym, cov)).slice(-12);
+    return months.length ? months.reduce((total, ym) => total + monthSummary(tx, ym).exp, 0) / months.length : null;
+  }
+
+  function years(tx, cov) {
+    return [...new Set(coveredMonths(cov).filter(ym => monthComplete(ym, cov)).map(ym => +ym.slice(0, 4)))];
+  }
+
+  function yearSummary(tx, cov, year, mode) {
+    const currentYear = cov.through ? +cov.through.slice(0, 4) : null;
+    const allMonths = coveredMonths(cov);
+    const complete = allMonths.filter(ym => monthComplete(ym, cov));
+    const currentComplete = complete.filter(ym => +ym.slice(0, 4) === currentYear);
+    const lastComplete = currentComplete.length ? +currentComplete[currentComplete.length - 1].slice(5, 7) : 0;
+    // 今年還沒有任何過完的月份（例如一月初）時，沒有「同期」可比 → 其他年度照整年算，不可變成 0。
+    const limit = mode === 'same' && lastComplete > 0 ? lastComplete : 12;
+    const months = allMonths.filter(ym => +ym.slice(0, 4) === year && +ym.slice(5, 7) <= limit);
+    const completed = months.filter(ym => monthComplete(ym, cov));
+    const currentFull = year === currentYear && mode === 'full';
+    const selected = new Set(currentFull ? completed : months);
+    const coveredTx = tx.filter(t => +t.d.slice(0, 4) === year && cov.ranges.some(([from, to]) => from <= t.d && t.d <= to));
+    const sum = summarize(coveredTx.filter(t => selected.has(t.d.slice(0, 7))));
+    let expected = limit;
+    if (currentFull) {
+      const throughMonth = cov.through.slice(0, 7);
+      expected = +throughMonth.slice(5, 7) - (monthComplete(throughMonth, cov) ? 0 : 1);
+    }
+    const result = {
+      year, exp: sum.exp, inc: sum.inc, byGroup: sum.byGroup, byInc: sum.byInc,
+      months: completed.length, estimated: currentFull && completed.length > 0 && completed.length < 12,
+      incomplete: completed.length === 0 || completed.length < expected,
+    };
+    if (currentFull) {
+      const actual = summarize(coveredTx);
+      result.actual = { exp: actual.exp, inc: actual.inc };
+      // 只用完整月份推估；實際累計另含未過完月份，沒有完整月份時不除以零。
+      if (result.estimated) {
+        result.exp = result.exp / completed.length * 12;
+        result.inc = result.inc / completed.length * 12;
+        for (const key of Object.keys(result.byGroup)) result.byGroup[key] = result.byGroup[key] / completed.length * 12;
+        for (const key of Object.keys(result.byInc)) result.byInc[key] = result.byInc[key] / completed.length * 12;
+      }
+    }
+    return result;
+  }
+
+  function yoy(cur, prev) {
+    if (cur.incomplete || prev.incomplete) return { exp: null, inc: null, bal: null, rate: null };
+    const curBalance = cur.inc - cur.exp, prevBalance = prev.inc - prev.exp;
+    return {
+      exp: prev.exp === 0 ? null : (cur.exp - prev.exp) / prev.exp * 100,
+      inc: prev.inc === 0 ? null : (cur.inc - prev.inc) / prev.inc * 100,
+      bal: curBalance - prevBalance,
+      rate: cur.inc === 0 || prev.inc === 0 ? null : (curBalance / cur.inc - prevBalance / prev.inc) * 100,
+    };
+  }
+
+  return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
+    coverage, monthHasData, monthComplete, monthSummary, monthCompare, monthlyAverage, years, yearSummary, yoy };
 })();
