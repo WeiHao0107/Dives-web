@@ -634,5 +634,120 @@ App.Charts = (function () {
     attachInteractive(container, svgEl, cursor, tip, handle);
   }
 
-  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes };
+  // ---- 記帳圖表（堆疊月長條、年度收支並排長條）-------------------------------
+  // 顏色一律由呼叫端傳 CSS 變數字串（var(--g-fixed)），淺色／深色主題才會跟著換
+  function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+  // 圖上的金額：≥ 1 萬寫成「x.x萬」（整數不帶 .0），其餘千分位
+  function wanLabel(v) {
+    const a = Math.abs(v);
+    if (a >= 10000) return (v < 0 ? '−' : '') + (+(a / 10000).toFixed(1)).toString() + '萬';
+    return Math.round(v).toLocaleString('en-US');
+  }
+  // 由基準線往上堆；y 是距繪圖區頂端的位置，第二段起（前面已有段）每段底部留 gap
+  function stackSegments(values, max, height, gap) {
+    let cum = 0, seen = false;
+    return values.map(v => {
+      const px = max > 0 && v > 0 ? v / max * height : 0;
+      if (!px) return { y: height - cum, h: 0 };
+      cum += px;
+      const h = Math.max(px - (seen ? gap : 0), 1);
+      seen = true;
+      return { y: height - cum, h };
+    });
+  }
+  // 外端圓角、靠基準線那端直角
+  function roundedBar(x, y, w, h, r) {
+    r = Math.min(r, h, w / 2);
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  }
+  function niceAmtStep(mx, steps) {
+    return steps.find(s => mx / s <= 4.6) || Math.pow(10, Math.ceil(Math.log10(mx / 4.6)));
+  }
+  function legendHtml(items) {
+    return items.length ? `<div class="chart-legend wrap">${items.join('')}</div>` : '';
+  }
+
+  // 每月堆疊長條。months：12 格，values 為 null 的月份只留 x 軸標籤
+  function stackedMonths(container, opts) {
+    const W = 319, H = 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 15, gap = 2;
+    const months = opts.months || [], colors = opts.colors || [], pct = opts.mode === 'pct';
+    const slot = (W - L) / Math.max(months.length, 1);
+    const totals = months.map(m => m.values ? m.values.reduce((a, b) => a + b, 0) : 0);
+    const raw = Math.max(1, ...totals);
+    const max = pct ? 1 : raw * 1.06, step = pct ? 0.5 : niceAmtStep(raw, [2000, 5000, 10000, 20000, 50000, 100000, 200000]);
+    const Y = v => T + ph - v / max * ph;
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="每月支出走勢">`;
+    for (let v = 0; v <= max + 1e-9; v += step)
+      s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${pct ? Math.round(v * 100) + '%' : v ? wanLabel(v) : '0'}</text>`;
+    months.forEach((m, i) => {
+      const on = m.ym === opts.selected, x = L + i * slot + (slot - bw) / 2;
+      if (m.values) {
+        const vals = pct ? m.values.map(v => totals[i] ? v / totals[i] : 0) : m.values;
+        const segs = stackSegments(vals, max, ph, gap);
+        let last = -1; segs.forEach((g, j) => { if (g.h > 0) last = j; });
+        s += `<g opacity="${on ? 1 : 0.36}">`;
+        segs.forEach((g, j) => {
+          if (!g.h) return;
+          const fill = `style="fill:${colors[j] || 'var(--chev)'}"`;
+          s += j === last ? `<path d="${roundedBar(x, T + g.y, bw, g.h, 4)}" ${fill}/>` : `<rect x="${x}" y="${T + g.y}" width="${bw}" height="${g.h}" ${fill}/>`;
+        });
+        s += '</g>';
+      }
+      s += `<text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 5}">${escHtml(m.label)}</text>`;
+    });
+    const showAvg = !pct && typeof opts.avg === 'number';
+    if (showAvg) s += `<line class="avg" x1="${L}" x2="${W}" y1="${Y(opts.avg)}" y2="${Y(opts.avg)}"/>`;
+    months.forEach((m, i) => { s += `<rect class="hit" data-ym="${escHtml(m.ym)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`; });
+    const items = (opts.legend || []).map(l => `<span class="lg"><i style="background:${l.color}"></i>${escHtml(l.label)}</span>`);
+    if (showAvg) items.push(`<span class="lg avgk"><i></i>月均 ${wanLabel(opts.avg)}</span>`);
+    container.innerHTML = s + '</svg>' + legendHtml(items);
+    // 用 onclick 屬性而非 addEventListener：重畫時不會疊出多個監聽
+    container.onclick = e => {
+      const hit = e.target && e.target.closest ? e.target.closest('[data-ym]') : null;
+      if (hit && opts.onPick) opts.onPick(hit.getAttribute('data-ym'));
+    };
+  }
+
+  // 年度收入／支出並排長條。inc/exp 是（推估）全年，incActual/expActual 是已發生的部分
+  function yearPairs(container, opts) {
+    const W = 319, H = 196, T = 18, B = 22, L = 36, ph = H - T - B, bw = 22, gap = 2;
+    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1);
+    const act = (v, a) => (typeof a === 'number' ? a : v);
+    const mx = Math.max(0, ...years.flatMap(r => [r.inc, r.exp]));
+    const step = niceAmtStep(mx || 1, [200000, 500000, 1000000, 2000000, 5000000]), max = mx > 0 ? mx * 1.08 : 1;
+    const Y = v => T + ph - v / max * ph, y0 = Y(0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="各年度收入與支出">`;
+    for (let v = 0; v <= max; v += step)
+      s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v ? wanLabel(v) : '0'}</text>`;
+    let anyEst = false;
+    years.forEach((r, i) => {
+      const on = r.year === opts.selected, x0 = L + i * slot + (slot - bw * 2 - gap) / 2;
+      s += `<g opacity="${on ? 1 : 0.4}">`;
+      [['inc', r.inc, act(r.inc, r.incActual)], ['exp', r.exp, act(r.exp, r.expActual)]].forEach(([k, v, a], j) => {
+        const x = x0 + j * (bw + gap), fill = `style="fill:var(--c-${k})"`;
+        if (a < v) {
+          anyEst = true;
+          // 已發生的部分實色（直角），推估多出來的部分淡色並圓外端
+          s += `<rect x="${x}" y="${Y(a)}" width="${bw}" height="${Math.max(y0 - Y(a), 0)}" ${fill}/>`
+            + `<path d="${roundedBar(x, Y(v), bw, Math.max(Y(a) - Y(v) - gap, 1), 4)}" ${fill} opacity=".35"/>`;
+        } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
+        if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${Math.round(v / 10000)}</text>`;
+      });
+      s += `</g><text class="xl${on ? ' on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
+    });
+    const items = ['<span class="lg"><i style="background:var(--c-inc)"></i>收入</span>', '<span class="lg"><i style="background:var(--c-exp)"></i>支出</span>'];
+    if (anyEst) items.push('<span class="lg est"><i style="background:var(--text)"></i>淺色＝今年推估的部分</span>');
+    container.innerHTML = s + '</svg>' + legendHtml(items);
+    container.onclick = e => {
+      const hit = e.target && e.target.closest ? e.target.closest('[data-year]') : null;
+      if (!hit || !opts.onPick) return;
+      const raw = hit.getAttribute('data-year'), y = years.find(r => String(r.year) === raw);
+      opts.onPick(y ? y.year : raw);
+    };
+  }
+
+  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, yearPairs };
 })();
