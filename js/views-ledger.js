@@ -23,7 +23,7 @@ App.ViewsLedger = (function () {
   const MAX_ROWS = 300;   // 搜尋全部月份時最多畫這麼多列，免得一次塞幾千個節點
 
   const thruYm = () => { const c = L.coverage(L.getState()); return c.through ? c.through.slice(0, 7) : null; };
-  function reset() { lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.ym = thruYm(); }
+  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.ym = thruYm(); }
 
   // 以年月直接運算（Ledger 的 shiftMonth 沒有匯出）
   function shift(ym, off) {
@@ -352,8 +352,7 @@ App.ViewsLedger = (function () {
   function openAddMenu() {
     V().openChooser('記帳', [{ v: 'new', label: '新增紀錄' }, { v: 'imp', label: '匯入 Moneybook 明細' }], null, v => {
       if (v === 'new') openRecordForm(null);
-      else if (App.ViewsLedger.openImport) App.ViewsLedger.openImport();
-      else UI.toast('匯入在下一版提供', 'info');
+      else openImport();
     });
   }
 
@@ -361,12 +360,192 @@ App.ViewsLedger = (function () {
     return topbar('‹ 記帳', '年度收支比較', '') + `<div class="card"><div class="empty" style="padding:24px 8px">年度收支比較在下一版提供</div></div>`;
   }
 
+  /* ---------- 匯入 Moneybook、分類對應表 ---------- */
+  // 預覽開著時才留檔案文字（重算預覽用）；離開頁面就丟掉
+  const imp = { files: [], preview: null };
+  const clearImp = () => { imp.files = []; imp.preview = null; };
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
+  const slashDate = d => String(d || '').replace(/-/g, '/');
+
+  function targetInfo(t) {
+    if (!t) return { label: '還沒對應', color: 'var(--accent)', none: true };
+    if (t.k === 'x') return { label: '不計入', color: 'var(--chev)' };
+    if (t.k === 'inc') return { label: '收入 › ' + t.s, color: 'var(--c-inc)' };
+    return { label: groupInfo(t.g).name + ' › ' + t.s, color: groupInfo(t.g).color };
+  }
+
+  // 一列：Moneybook 分類、筆數與金額、目前對應；整個選擇鈕可點
+  function mapRowHtml(mb, n, totalHtml, target, custom) {
+    const ti = targetInfo(target);
+    const sub = `${n} 筆${totalHtml ? ' · ' + totalHtml : ''}`;
+    const tag = ti.none ? '<span class="map-tag">還沒對應</span>' : custom ? '<span class="map-tag cus">已自訂</span>' : '';
+    return `<div class="map-row" data-mb="${esc(mb)}" style="--gc:${ti.color}"><div class="map-l"><b>${esc(mb)}</b><small>${sub}</small></div>${tag}<span class="map-arrow">→</span><button class="imp-sel" data-pick="${esc(mb)}">${ti.none ? '選擇對應' : esc(ti.label)} ▾</button></div>`;
+  }
+  const namesHtml = list => list.map(c => `<span class="map-nm" data-pick="${esc(c.mb)}" role="button" tabindex="0">${esc(c.mb)}</span>`).join('、');
+
+  function previewHtml() {
+    const p = imp.preview, st = L.getState();
+    let html = topbar('‹ 記帳', '匯入 Moneybook', '');
+    html += p.files.map(f => `<div class="card"><div class="imp-name">${esc(f.name)}</div><div class="mut" style="font-size:12px;margin-top:2px">${slashDate(f.from)} – ${slashDate(f.to)}</div></div>`).join('');
+    html += p.errors.map(e => `<div class="card"><div class="imp-name">${esc(e.name)}</div><div style="font-size:12.5px;margin-top:2px;color:var(--gain)">不是 Moneybook 的明細檔</div></div>`).join('');
+    html += `<div class="card banner"><div class="bc"><div class="k">支出</div><div class="v">${p.counts.exp} 筆</div></div><div class="bc"><div class="k">收入</div><div class="v">${p.counts.inc} 筆</div></div><div class="bc"><div class="k">不計入</div><div class="v">${p.counts.x} 筆</div></div></div>`;
+    const notes = [];
+    if (p.skipped > 0) notes.push(`已匯入過而跳過 ${p.skipped} 筆`);
+    if (p.bad > 0) notes.push(`格式有問題而略過 ${p.bad} 筆`);
+    if (notes.length) html += `<div class="scope-line">${notes.join('・')}</div>`;
+    const top = p.cats.filter(c => !c.mapped || c.k === 'exp');
+    const inc = p.cats.filter(c => c.mapped && c.k === 'inc'), xs = p.cats.filter(c => c.mapped && c.k === 'x');
+    if (top.length) html += `<div class="card pad0"><div class="list-h"><span>Moneybook 分類 → Dives 細項</span><span>點一列可改</span></div>${top.map(c => mapRowHtml(c.mb, c.n, `<span class="pv">${fmt(c.total)}</span>`, L.resolveMap(c.mb, st.map), hasOwn(st.map, c.mb))).join('')}</div>`;
+    // 不照對應表走的列：你在 Moneybook 已排除的、外幣、金額方向和分類不符的
+    const ex = p.excl || {}, exN = (ex.flagged || 0) + (ex.foreign || 0) + (ex.mismatch || 0);
+    const exParts = [ex.flagged ? `你在 Moneybook 已排除的 ${ex.flagged} 筆` : '', ex.foreign ? `外幣 ${ex.foreign} 筆（待確認）` : '', ex.mismatch ? `金額方向不符 ${ex.mismatch} 筆（待確認）` : ''].filter(Boolean);
+    if (inc.length || xs.length || exN) {
+      const cnt = a => a.reduce((s, c) => s + c.n, 0);
+      html += `<div class="card pad0">${inc.length ? `<div class="map-row"><div class="map-l"><b>收入</b><small>${cnt(inc)} 筆</small></div><span class="map-t">${namesHtml(inc)}</span></div>` : ''}${xs.length || exN ? `<div class="map-row"><div class="map-l"><b>不計入</b><small>${cnt(xs) + exN} 筆</small></div><span class="map-t">${[xs.length ? namesHtml(xs) : '', ...exParts].filter(Boolean).join('；')}</span></div>` : ''}</div>`;
+    }
+    html += `<div class="hint" style="margin-top:0">完全照 Moneybook 的分類來分，不看說明文字、也不猜。對應改了之後，會套用到所有沒有手動改過的紀錄。</div>`;
+    html += `<div class="imp-foot"><button class="btn btn-ghost" id="imp-cancel">取消</button><button class="btn btn-primary" id="imp-go"${p.add.length ? '' : ' disabled'}>匯入</button></div>`;
+    return html;
+  }
+
+  function mappingPageHtml() {
+    const st = L.getState(), cnt = {};
+    st.tx.forEach(t => { if (t.mb) cnt[t.mb] = (cnt[t.mb] || 0) + 1; });
+    const keys = [...new Set([...Object.keys(L.DEFAULT_MAP), ...Object.keys(st.map || {}), ...Object.keys(cnt)])];
+    const rows = keys.map(mb => ({ mb, n: cnt[mb] || 0, t: L.resolveMap(mb, st.map), custom: hasOwn(st.map, mb) }))
+      .sort((a, b) => Number(!!a.t) - Number(!!b.t) || b.n - a.n || (a.mb < b.mb ? -1 : 1));
+    return topbar('‹ 記帳', '分類對應', '') + `<div class="card pad0"><div class="list-h"><span>Moneybook 分類 → Dives 細項</span><span>點一列可改</span></div>${rows.map(r => mapRowHtml(r.mb, r.n, '', r.t, r.custom)).join('')}</div>`
+      + `<div class="hint" style="margin-top:0">完全照 Moneybook 的分類來分。改了對應，會套用到所有沒有手動改過的紀錄。</div>`;
+  }
+
+  // 選擇面板：四大類細項、收入類型、不計入、還原預設
+  function openMapPicker(mb, onDone) {
+    const st = L.getState(), cur = L.resolveMap(mb, st.map);
+    const sp = (attrs, label, on, gc) => `<span ${attrs} class="${on ? 'on' : ''}" style="--gc:${gc}" role="button" tabindex="0">${esc(label)}</span>`;
+    const body = `<div>${L.GROUPS.map(g => `<div class="fld-l" style="margin-top:${g === L.GROUPS[0] ? 0 : 14}px">${esc(g.name)}</div><div class="ssel">${g.subs.map(s => sp(`data-k="exp" data-g="${g.id}" data-s="${esc(s)}"`, s, cur && cur.k === 'exp' && cur.g === g.id && cur.s === s, `var(--g-${g.id})`)).join('')}</div>`).join('')}
+      <div class="fld-l">收入</div><div class="ssel">${L.INCOME_TYPES.map(s => sp(`data-k="inc" data-s="${esc(s)}"`, s, cur && cur.k === 'inc' && cur.s === s, 'var(--c-inc)')).join('')}</div>
+      <div class="fld-l">其他</div><div class="ssel">${sp('data-k="x"', '不計入', cur && cur.k === 'x', 'var(--chev)')}</div></div>`;
+    const foot = hasOwn(st.map, mb) ? '<button class="btn btn-ghost" id="mp-reset">還原預設</button>' : '';
+    const ov = UI.openSheet('「' + esc(mb) + '」對應到', body, foot);
+    const done = (target) => {
+      const r = L.setMapping(mb, target);
+      UI.closeSheet();
+      if (!r || !r.ok) return UI.toast('儲存失敗', 'error');
+      onDone();
+    };
+    ov.querySelectorAll('.ssel span').forEach(el => el.addEventListener('click', () => {
+      const d = el.dataset;
+      done(d.k === 'x' ? { k: 'x' } : d.k === 'inc' ? { k: 'inc', s: d.s } : { k: 'exp', g: d.g, s: d.s });
+    }));
+    const rs = ov.querySelector('#mp-reset');
+    if (rs) rs.addEventListener('click', () => done(null));
+  }
+
+  // 對應改了就立刻重算預覽（commitImport 只收最新一次 previewImport 回傳的物件）
+  function recompute() { imp.preview = L.previewImport(imp.files); }
+
+  function bindSubPage(root) {
+    const back = root.querySelector('[data-act="back"]');
+    if (back) back.addEventListener('click', () => { clearImp(); lv.page = null; draw(root, false); });
+    root.querySelectorAll('[data-pick]').forEach(el => el.addEventListener('click', () => openMapPicker(el.dataset.pick, () => {
+      if (lv.page && lv.page.type === 'import') recompute();
+      draw(root, true);
+    })));
+    const cancel = root.querySelector('#imp-cancel');
+    if (cancel) cancel.addEventListener('click', () => { clearImp(); lv.page = null; draw(root, false); });
+    const go = root.querySelector('#imp-go');
+    if (go) go.addEventListener('click', () => {
+      if (!imp.preview) return;
+      const r = L.commitImport(imp.preview);
+      if (!r.ok) return UI.toast('匯入失敗，資料沒有變動', 'error');
+      UI.toast('已匯入 ' + r.added + ' 筆', 'success');
+      clearImp(); lv.page = null; lv.tab = 'overview'; lv.ym = thruYm();
+      draw(root, false);
+    });
+  }
+
+  // 選檔 → 讀成文字 → 預覽頁。檔案選擇器一定要在點擊當下開，所以 input 同步建立
+  function openImport() {
+    const old = document.getElementById('lg-file');
+    if (old) old.remove();
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.id = 'lg-file'; inp.accept = '.csv,text/csv'; inp.multiple = true; inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', async () => {
+      const picked = [...inp.files];
+      inp.remove();
+      if (!picked.length) return;
+      const read = f => new Promise(res => {
+        const fr = new FileReader();
+        fr.onload = () => res({ name: f.name, text: String(fr.result || '') });
+        fr.onerror = () => res(null);
+        fr.readAsText(f, 'UTF-8');
+      });
+      const files = (await Promise.all(picked.map(read))).filter(Boolean);
+      if (!files.length) return UI.toast('讀不到檔案', 'error');
+      imp.files = files; recompute();
+      lv.page = { type: 'import' };
+      if (lv.root && lv.root.isConnected) draw(lv.root, false);
+    });
+    inp.click();
+  }
+
+  function openMapping() {
+    lv.page = { type: 'mapping' };
+    if (lv.root && lv.root.isConnected) draw(lv.root, false);
+  }
+
+  /* ---------- 設定 › 記帳 ---------- */
+  function settingsPage(root, onBack) {
+    const st = L.getState(), cov = L.coverage(st);
+    const ymd = t => { const d = new Date(t); return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()); };
+    const row = (id, label) => `<button class="s-row" id="${id}"><span class="s-label">${label}</span><span class="s-chev">›</span></button>`;
+    const info = (label, val) => `<div class="s-row s-info"><span class="s-label">${label}</span>${val ? `<span class="s-val">${val}</span>` : ''}</div>`;
+    const imps = (st.imports || []).slice().sort((a, b) => b.at - a.at);
+    let status = `記帳資料：${st.tx.length} 筆${cov.through ? '，涵蓋到 ' + slashDate(cov.through) : ''}`;
+    let html = `<div class="gd-head"><button class="gd-back" aria-label="返回">‹</button><div class="gd-title">記帳</div><div class="gd-actions"></div></div>
+      <div class="s-list">${row('lgs-import', '匯入 Moneybook 明細')}${row('lgs-map', '分類對應表')}</div>
+      <div class="s-head">匯入紀錄</div>
+      <div class="s-list">${imps.length ? imps.map(m => `<div class="s-row s-info"><span class="s-label" style="min-width:0"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file)}</span><small class="mut">${ymd(m.at)}</small></span><span class="s-val">新增 ${m.added}・跳過 ${m.skipped}</span></div>`).join('') : info('還沒有匯入紀錄', '')}</div>
+      <div class="s-head">狀態</div>
+      <div class="s-list">${info(status, '')}`;
+    if (App.Sync && App.Sync.enabled()) html += info(App.Sync.docStatus('ledger').dirty ? '有變更尚未同步' : '已同步', '');
+    html += `</div><div class="s-list" style="margin-top:16px"><button class="s-row s-danger" id="lgs-clear"><span class="s-label">清除全部記帳資料</span></button></div><div style="height:16px"></div>`;
+    root.innerHTML = `<div class="page-full">${html}</div>`;
+    V().maskAmounts(root);
+    root.querySelector('.gd-back').addEventListener('click', onBack);
+    root.querySelector('#lgs-import').addEventListener('click', () => { App.switchTab('ledger'); openImport(); });
+    root.querySelector('#lgs-map').addEventListener('click', () => { App.switchTab('ledger'); openMapping(); });
+    root.querySelector('#lgs-clear').addEventListener('click', () => {
+      UI.confirmDialog('要清除全部記帳資料嗎？紀錄、分類對應、匯入紀錄都會被刪除。', () => {
+        UI.confirmDialog('再確認一次：清除後無法復原，確定要刪除全部記帳資料嗎？', () => {
+          if (!L.clearAll()) return UI.toast('清除失敗', 'error');
+          clearImp(); lv.page = null; lv.ym = null;
+          UI.toast('已清除全部記帳資料', 'success');
+          settingsPage(root, onBack);
+        }, '全部清除');
+      }, '繼續');
+    });
+  }
+
   /* ---------- 繪製與事件 ---------- */
   function draw(root, keep) {
     const old = root.querySelector('.page-full'), top = keep && old ? old.scrollTop : 0;
     const state = L.getState(), cov = L.coverage(state);
+    // 匯入預覽與對應表不需要已有資料，也不放 ＋
+    if (lv.page && (lv.page.type === 'mapping' || (lv.page.type === 'import' && imp.preview))) {
+      const old2 = root.querySelector('.page-full'), top2 = keep && old2 ? old2.scrollTop : 0;
+      root.innerHTML = `<div class="page"><div class="page-full">${lv.page.type === 'import' ? previewHtml() : mappingPageHtml()}</div></div>`;
+      if (top2) root.querySelector('.page-full').scrollTop = top2;
+      bindSubPage(root);
+      V().maskAmounts(root);
+      return;
+    }
+    if (lv.page && lv.page.type === 'import') lv.page = null;   // 預覽已丟掉（例如切分頁後回來）
     if (!state.tx.length || !cov.through) {
-      root.innerHTML = `<div class="page"><div class="page-full"><div class="empty" style="padding:48px 16px">還沒有記帳資料<br><span style="font-size:13px">按右下角的 ＋ 新增或匯入 Moneybook 明細</span></div></div>${V().fabHtml('lg-add', '新增')}</div>`;
+      root.innerHTML = `<div class="page"><div class="page-full"><div class="empty" style="padding:48px 16px">還沒有記帳資料<br><span style="font-size:13px">按右下角的 ＋ 新增，或直接匯入 Moneybook 明細</span><div style="margin-top:16px"><button class="btn btn-primary" id="lg-imp">匯入 Moneybook 明細</button></div></div></div>${V().fabHtml('lg-add', '新增')}</div>`;
+      const ib = root.querySelector('#lg-imp');
+      if (ib) ib.addEventListener('click', openImport);
       bindCommon(root);
       return;
     }
@@ -438,5 +617,5 @@ App.ViewsLedger = (function () {
     draw(root, false);
   }
 
-  return { render, reset, openRecordForm };
+  return { render, reset, openRecordForm, openImport, openMapping, settingsPage };
 })();

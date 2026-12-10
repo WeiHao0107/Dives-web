@@ -2561,6 +2561,7 @@ App.Views = (function () {
     if (set.sub === 'recurring') return settingsRecurring(root);
     if (set.sub === 'autodiv') return settingsAutoDiv(root);
     if (set.sub === 'lev') return settingsLeverage(root);
+    if (set.sub === 'ledger') return App.ViewsLedger.settingsPage(root, () => { set.sub = null; settings(root); });
     const lastTs = S.getPricesTs(), rate = S.getFxRate();
     const syncOn = !!(App.Sync && App.Sync.enabled());
     const lockOn = !!(App.Auth && App.Auth.isEnabled());
@@ -2598,6 +2599,8 @@ App.Views = (function () {
       ${nav('refresh', 'set-rebuild', '重建歷史走勢圖')}
       ${nav('wrench', 'set-fixfee', '修正異常手續費')}
     </div>
+    <div class="s-head">記帳</div>
+    <div class="s-list">${nav('coin', 'set-ledger', '記帳', (() => { const n = App.Ledger.getState().tx.length; return n ? n + ' 筆' : ''; })())}</div>
     <div class="s-head">進階</div>
     <div class="s-list">${nav('gear', 'set-adv', '報價來源與代理')}</div>
     <div class="s-head">關於</div>
@@ -2623,6 +2626,7 @@ App.Views = (function () {
     on('set-recurring', () => { set.sub = 'recurring'; settings(root); });
     on('set-autodiv-page', () => { set.sub = 'autodiv'; settings(root); });
     on('set-lev', () => { set.sub = 'lev'; settings(root); });
+    on('set-ledger', () => { set.sub = 'ledger'; settings(root); });
     on('set-refresh-now', () => { UI.toast('更新中…', 'info'); App.refresh(undefined, true); });
     on('set-theme', () => openChooser('外觀', [
       { v: 'auto', label: '跟隨系統', hint: '依 iOS 深/淺色模式自動切換' },
@@ -2672,6 +2676,7 @@ App.Views = (function () {
   function settingsSync(root) {
     const onEnabled = !!(App.Sync && App.Sync.enabled());
     const conflict = App.Sync && App.Sync.conflictInfo();
+    const lgConflict = App.Sync && App.Sync.conflictInfo('ledger');
     root.innerHTML = `<div class="page-full">${setSubHead('雲端同步')}
       <div class="card setting-card">
         <div class="set-row">
@@ -2691,6 +2696,14 @@ App.Views = (function () {
         <div class="set-row" style="margin-top:8px">
           <button class="btn btn-ghost" id="sync-use-local" style="flex:1">改用本機版本</button>
           <button class="btn btn-ghost" id="sync-keep-remote" style="flex:1">保留雲端版本</button>
+        </div>
+      </div>` : ''}
+      ${lgConflict ? `<div class="card setting-card">
+        <div class="set-sub">⚠️ 記帳資料同步衝突（${new Date(lgConflict.savedAt).toLocaleString('zh-TW')}）</div>
+        <div class="set-hint">另一台裝置也改過記帳資料，目前顯示雲端版本；本機當時的版本已另存。</div>
+        <div class="set-row" style="margin-top:8px">
+          <button class="btn btn-ghost" id="sync-lg-use-local" style="flex:1">改用本機版本</button>
+          <button class="btn btn-ghost" id="sync-lg-keep-remote" style="flex:1">保留雲端版本</button>
         </div>
       </div>` : ''}</div>`;
     setSubBack(root);
@@ -2721,6 +2734,14 @@ App.Views = (function () {
     }, '改用本機'));
     const keepRemote = root.querySelector('#sync-keep-remote');
     if (keepRemote) keepRemote.addEventListener('click', () => { App.Sync.dismissConflict(); settingsSync(root); });
+    const lgUseLocal = root.querySelector('#sync-lg-use-local');
+    if (lgUseLocal) lgUseLocal.addEventListener('click', () => UI.confirmDialog('記帳資料改用本機版本？雲端（另一台裝置）的變更會被覆蓋。', async () => {
+      const r = await App.Sync.useConflictLocal('ledger');
+      UI.toast(r.ok ? '已改用本機版本並上傳' : '找不到另存版本', r.ok ? 'success' : 'error');
+      App.renderCurrent(); settingsSync(root);
+    }, '改用本機'));
+    const lgKeepRemote = root.querySelector('#sync-lg-keep-remote');
+    if (lgKeepRemote) lgKeepRemote.addEventListener('click', () => { App.Sync.dismissConflict('ledger'); settingsSync(root); });
     const offBtn = root.querySelector('#sync-off');
     if (offBtn) offBtn.addEventListener('click', () => UI.confirmDialog('停用同步？(本機資料會保留，雲端 Gist 不刪除)', () => { App.Sync.disable(); UI.toast('已停用同步', 'info'); settings(root); }, '停用'));
   }

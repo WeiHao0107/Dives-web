@@ -200,7 +200,7 @@ App.Ledger = (function () {
     const state = getState();
     const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
     const manual = new Set(state.tx.filter(r => r.src === 'manual').map(r => r.d + '|' + r.a));
-    const preview = { add: [], skipped: 0, bad: 0, counts: { exp: 0, inc: 0, x: 0 }, rv: 0, cats: [], files: [], errors: [] };
+    const preview = { add: [], skipped: 0, bad: 0, counts: { exp: 0, inc: 0, x: 0 }, rv: 0, cats: [], files: [], errors: [], excl: { flagged: 0, foreign: 0, mismatch: 0 } };
     const cats = new Map(), batches = [];
     for (const file of files) {
       const parsed = parseMoneybook(file.text, file.name);
@@ -218,7 +218,15 @@ App.Ledger = (function () {
         preview.add.push(r);
         preview.counts[r.k]++;
         preview.rv += r.rv;
-        if (!cats.has(r.mb)) cats.set(r.mb, { mb: r.mb, k: r.k, g: r.g, s: r.s, n: 0, total: 0, mapped: !!resolveMap(r.mb, state.map) });
+        // 分類那一列要呈現「對應表把這個分類分到哪」，不能取第一筆碰巧的結果：
+        // 被 Moneybook 排除、外幣、方向不符的列不照對應表走，另外計數，不算進該分類的筆數與金額。
+        const off = r.k === 'x' && (r.s === '已排除' ? 'flagged' : r.s === '外幣' ? 'foreign' : r.s === '方向不符' ? 'mismatch' : null);
+        if (off) { preview.excl[off]++; continue; }
+        if (!cats.has(r.mb)) {
+          const t = resolveMap(r.mb, state.map);
+          cats.set(r.mb, t ? { mb: r.mb, k: t.k, g: t.g || null, s: t.s || r.mb, n: 0, total: 0, mapped: true }
+            : { mb: r.mb, k: r.k, g: r.g, s: r.s, n: 0, total: 0, mapped: false });
+        }
         const cat = cats.get(r.mb);
         cat.n++;
         cat.total += r.a || 0;

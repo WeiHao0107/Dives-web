@@ -250,3 +250,15 @@ test('缺幣別仍按外幣待確認處理，改對應不能當成台幣', () =>
   assert.deepEqual([L.getState().tx[0].k, L.getState().tx[0].s, L.getState().tx[0].rv], ['x', '外幣', 1]);
   assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'special', s: '電子產品' }), null);
 });
+
+test('previewImport：分類列照對應表呈現；被排除、外幣、方向不符的列另外計數', () => {
+  const pv = L.previewImport([{ name: 'a.csv', text: csv(
+    { mb: '購物', amt: '-12.5', cur: 'USD' }, { mb: '購物', amt: '-900' }, { mb: '購物', amt: '-100', excl: true },
+    { mb: '飲食', amt: '50' }, { mb: '繳信用卡費', amt: '-500' }, { mb: '旅遊', amt: '-300', excl: true }) }]);
+  assert.deepEqual(pv.counts, { exp: 1, inc: 0, x: 5 });
+  assert.deepEqual(pv.excl, { flagged: 2, foreign: 1, mismatch: 1 });
+  assert.deepEqual(pv.cats, [
+    { mb: '購物', k: 'exp', g: 'special', s: '購物', n: 1, total: 900, mapped: true },      // 第一筆是外幣也不影響
+    { mb: '繳信用卡費', k: 'x', g: null, s: '繳信用卡費', n: 1, total: 500, mapped: true },
+  ]);                                                                                         // 旅遊、飲食沒有照對應走的列 → 不列出
+});

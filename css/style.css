@@ -1045,3 +1045,13 @@ svg .vl { font-size: 9.5px; font-weight: 700; fill: var(--text); text-anchor: mi
 
 /* 外幣列的金額欄位提示字較長，不能用大數字的字級 */
 #rf-a::placeholder { font-size: 17px; font-weight: 600; letter-spacing: 0; }
+/* 記帳：匯入預覽、分類對應表 */
+.imp-name { font-size: 14px; font-weight: 700; word-break: break-all; }
+button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.map-row .map-tag { flex: none; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.map-row .map-tag.cus { background: var(--soft); color: var(--sub); }
+.map-nm { cursor: pointer; border-bottom: 1px dotted var(--chev); }
+.map-t { min-width: 0; overflow-wrap: anywhere; }
+.imp-foot { display: flex; gap: 10px; margin: 14px 0 20px; }
+.imp-foot .btn { flex: 1; }
+.imp-foot .btn:disabled { opacity: 0.45; }
