@@ -1037,9 +1037,9 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-top .nw-eye { flex: none; width: 34px; height: 34px; margin: 0; border-radius: 50%; border: 1px solid var(--divider); background: var(--card); color: var(--primary); justify-content: center; }
 .lg-top .add-wrap { flex: none; }
 .lg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
-.lg-tiles > div { padding: 9px 3px; border-radius: 12px; background: var(--soft); }
-.lg-tile-label { font-size: 12px; color: var(--sub); }
-.lg-tile-amount { font-size: 17px; font-weight: 800; white-space: nowrap; margin: 3px 0; }
+.lg-tiles > div { padding: 5px 3px 6px; border-radius: 10px; background: var(--soft); }
+.lg-tile-label { font-size: 11.5px; line-height: 1.25; color: var(--sub); }
+.lg-tile-amount { font-size: 16px; line-height: 1.25; font-weight: 800; white-space: nowrap; margin-top: 1px; }
 .lg-fit > .lg-chart { flex: 1; min-height: 150px; display: flex; flex-direction: column; padding: 12px; }
 .lg-chart .card-h { flex: none; margin-bottom: 6px; }
 .lg-chart #ly-chart { flex: 1; min-height: 0; position: relative; }
