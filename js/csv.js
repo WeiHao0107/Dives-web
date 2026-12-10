@@ -140,11 +140,86 @@ App.Csv = (function () {
     ];
     for (const r of settingRows) lines.push(r.join(','));
 
+    // ── 記帳（有資料才輸出；放最後，欄位用標準 CSV 跳脫——說明可能含逗號、引號、換行）──
+    const led = App.Ledger ? App.Ledger.getState() : null;
+    if (led) {
+      const cell = v => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+      const row = a => a.map(cell).join(',');
+      if (led.tx.length) {
+        lines.push('', '# LEDGER', LEDGER_COLS.join(','));
+        for (const r of led.tx) lines.push(row(LEDGER_COLS.map(c => r[c])));
+      }
+      const mapKeys = Object.keys(led.map || {});
+      if (mapKeys.length) {
+        lines.push('', '# LEDGER_MAP', 'mb,k,g,s');
+        for (const mb of mapKeys) lines.push(row([mb, led.map[mb].k, led.map[mb].g, led.map[mb].s]));
+      }
+      if (led.imports.length) {
+        lines.push('', '# LEDGER_IMPORTS', 'at,file,from,to,added,skipped');
+        for (const m of led.imports) lines.push(row([m.at, m.file, m.from, m.to, m.added, m.skipped]));
+      }
+    }
+
     return lines.join('\n');
+  }
+
+  // 記帳分段的欄位順序（備份格式；與 spec §6 的 Record 一致）
+  const LEDGER_COLS = ['id', 'd', 'a', 'k', 'g', 's', 'n', 'ac', 'mb', 'src', 'h', 'by', 'rv', 'sg', 'cur', 'fa', 'memo'];
+  const LEDGER_NUM = ['rv', 'sg', 'fa'];                 // 讀回要變回數字（a 另外處理）
+  const LEDGER_KEEP = ['id', 'd', 'k', 's', 'n', 'ac'];  // 一定存在的字串欄位（空字串也保留）
+  const SECTION_RE = /^# (TRANSACTIONS|SNAPSHOTS|ACCOUNTS|GROUPS|DIVIDENDS|RECURRING|META|SETTINGS|FUTURES|LEDGER|LEDGER_MAP|LEDGER_IMPORTS)[ \t]*\r?$/gm;
+
+  // 記帳分段的欄位可含換行（引號內），不能像其他分段逐行切；先把它們整段抽出來，其餘內容照舊處理
+  function splitLedgerSections(content) {
+    const marks = [...content.matchAll(SECTION_RE)];
+    const ledger = {};
+    if (!marks.some(m => m[1].startsWith('LEDGER'))) return { rest: content, ledger };
+    let rest = content.slice(0, marks[0].index);
+    marks.forEach((m, i) => {
+      const end = i + 1 < marks.length ? marks[i + 1].index : content.length;
+      if (m[1].startsWith('LEDGER')) ledger[m[1]] = content.slice(m.index + m[0].length, end);
+      else rest += content.slice(m.index, end);
+    });
+    return { rest, ledger };
+  }
+
+  // 讀回記帳狀態：缺的可選欄位維持不存在，數字變回數字
+  function parseLedgerSections(ledger) {
+    const body = (name, firstCol) => {
+      const rows = App.Ledger.parseCsv(ledger[name] || '').filter(r => r.length > 1 || (r[0] || '') !== '');
+      return rows.length && rows[0][0] === firstCol ? rows.slice(1) : rows;
+    };
+    const num = v => (v === '' || v == null ? null : Number(v));
+    const tx = body('LEDGER', 'id').filter(r => r[0]).map(r => {
+      const rec = {};
+      LEDGER_COLS.forEach((c, i) => {
+        const v = r[i] == null ? '' : r[i];
+        if (c === 'a') rec.a = num(v);                          // 外幣列 a 為 null
+        else if (c === 'g') rec.g = v === '' ? null : v;
+        else if (LEDGER_KEEP.includes(c)) rec[c] = v;
+        else if (v !== '') rec[c] = LEDGER_NUM.includes(c) ? Number(v) : v;
+      });
+      if (rec.rv === undefined) rec.rv = 0;
+      return rec;
+    });
+    const map = {};
+    for (const r of body('LEDGER_MAP', 'mb')) {
+      if (!r[0] || !r[1]) continue;
+      const t = { k: r[1] };
+      if (r[2]) t.g = r[2];
+      if (r[3]) t.s = r[3];
+      map[r[0]] = t;
+    }
+    const imports = body('LEDGER_IMPORTS', 'at').filter(r => r.length >= 6).map(r =>
+      ({ at: Number(r[0]), file: r[1], from: r[2], to: r[3], added: Number(r[4]), skipped: Number(r[5]) }));
+    return { v: 1, tx, map, imports };
   }
 
   // 回傳 {ok, txCount, snapCount, msg}
   function importCsv(content) {
+    const split = splitLedgerSections(content);
+    const hasLedger = Object.keys(split.ledger).length > 0;
+    content = split.rest;
     const txLines = [], snapLines = [], acctLines = [], groupLines = [];
     const divLines = [], recLines = [], metaLines = [], setLines = [], futLines = [];
     let section = 'transactions';
@@ -172,7 +247,7 @@ App.Csv = (function () {
     }
     // 任一已知分段有內容即可匯入（純現金/股利備份也成立）；全空才拒絕
     const anySection = txLines.length || snapLines.length || acctLines.length || groupLines.length
-      || divLines.length || recLines.length || metaLines.length || setLines.length || futLines.length;
+      || divLines.length || recLines.length || metaLines.length || setLines.length || futLines.length || hasLedger;
     if (!anySection) return { ok: false, msg: 'CSV 沒有可匯入資料' };
 
     // 解析交易
@@ -210,7 +285,7 @@ App.Csv = (function () {
     }
     // 交易可為空（如純現金備份）；但若整份檔案只有交易分段且解析不出任何列 → 視為無效檔
     if (!parsed.length && !(snapLines.length || acctLines.length || groupLines.length
-      || divLines.length || recLines.length || metaLines.length || setLines.length || futLines.length))
+      || divLines.length || recLines.length || metaLines.length || setLines.length || futLines.length || hasLedger))
       return { ok: false, msg: 'CSV 沒有可匯入資料' };
 
     // 解析快照
@@ -458,10 +533,17 @@ App.Csv = (function () {
       }
     }
 
+    // ── 記帳（有任一記帳分段才整份取代；一次寫入）──
+    let ledgerCount = 0;
+    if (hasLedger) {
+      const state = parseLedgerSections(split.ledger);
+      if (S.setLedger(state)) { App.Sync && App.Sync.markDirty('ledger'); ledgerCount = state.tx.length; }
+    }
+
     // 手續費防呆（SPEC I7）：異常手續費會毒掉成本與報表，回報給呼叫端警告
     const feeWarnSymbols = [...new Set(App.Calc.findAbsurdFees(txOut).map(b => b.symbol))];
 
-    return { ok: true, txCount: txOut.length, snapCount: snaps.length, divCount, planCount, futCount, feeWarnSymbols };
+    return { ok: true, txCount: txOut.length, snapCount: snaps.length, divCount, planCount, futCount, feeWarnSymbols, ledgerCount };
   }
 
   return { exportCsv, importCsv };
