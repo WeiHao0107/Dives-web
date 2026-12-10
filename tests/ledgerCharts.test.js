@@ -186,11 +186,36 @@ test('記帳導覽：大類與細項內頁顯示精確金額，返回年度總�
   assert.match(root.innerHTML, /lg-pie/);
   assert.doesNotMatch(root.innerHTML, /id="ly-chart"/);
   click('grp', 'g', 'daily'); click('sub', 's', '飲食');
-  assert.match(root.innerHTML, /data-act="back">‹ 2025 年<\/button>/);
+  assert.match(root.innerHTML, /data-act="back">‹ 日常生活<\/button>/);
   assert.match(root.innerHTML, /class="nw-num"><span class="pv">20,000<\/span>/);
+  click('back');
+  assert.match(root.innerHTML, /class="tb-t">日常生活</);
   click('back');
   assert.match(root.innerHTML, /class="tb-t">2025 年</);
   assert.match(root.innerHTML, /lg-pie/);
+});
+
+test('大類／細項內頁：不列明細，改用按鈕帶條件跳到該年明細；占比在金額旁', t => {
+  const state = yearlyState();
+  state.tx.push({ id: 'rent25', d: '2025-06-01', a: 30000, k: 'exp', g: 'fixed', s: '房租', n: '房租六月' },
+    { id: 'snack25', d: '2025-06-02', a: 500, k: 'exp', g: 'daily', s: '零食', n: '零食六月' });
+  const { root, click } = ledgerView(t, state);
+  click('year', 'year', '2025'); click('grp', 'g', 'daily');
+  assert.match(root.innerHTML, /class="lg-scope-hero"><span class="nw-num">.*?<\/span><\/span><span class="pill">占全年 \d+%<\/span>/);
+  assert.doesNotMatch(root.innerHTML, /點一項看它的每年變化與明細|tx-row/);
+  assert.match(root.innerHTML, /class="lg-subs-body"/);
+  click('tolist');
+  assert.match(root.innerHTML, /class="seg-btn active" data-act="tab" data-v="list"/);
+  assert.match(root.innerHTML, /class="chip active" data-flt="daily"/);
+  assert.match(root.innerHTML, /零食六月/);
+  assert.doesNotMatch(root.innerHTML, /房租六月|data-act="clearsub"/);
+  click('tab', 'v', 'overview'); click('grp', 'g', 'daily'); click('sub', 's', '零食'); click('tolist');
+  assert.match(root.innerHTML, /data-act="clearsub">零食 ✕</);
+  assert.match(root.innerHTML, /零食六月/);
+  assert.doesNotMatch(root.innerHTML, /前年度飲食|房租六月/);
+  const before = (root.innerHTML.match(/class="tx-row/g) || []).length;
+  click('clearsub');
+  assert.ok((root.innerHTML.match(/class="tx-row/g) || []).length > before);
 });
 
 test('記帳首頁：沒有完整月份的年份仍列入表格並可開啟明細', t => {

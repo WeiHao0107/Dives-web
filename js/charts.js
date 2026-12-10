@@ -769,7 +769,7 @@ App.Charts = (function () {
 
   // 單一數列的年度長條（大類／細項內頁）。value 是（推估）全年，actual 是已發生的部分
   function yearBars(container, opts) {
-    const W = 319, H = 170, T = 20, B = 22, L = 36, ph = H - T - B, bw = 26;
+    const W = 319, H = typeof opts.height === 'number' ? opts.height : 170, T = 20, B = 22, L = 36, ph = H - T - B, bw = 26;
     const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1), color = opts.color || 'var(--accent)';
     const mx = Math.max(0, ...years.map(r => r.value));
     const step = niceAmtStep(mx || 1, [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000]), max = mx > 0 ? mx * 1.08 : 1;

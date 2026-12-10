@@ -25,13 +25,13 @@ App.ViewsLedger = (function () {
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
   const PAGE = 300;   // 明細一次畫這麼多列，「顯示更多」每次再加這麼多，免得一次塞幾千個節點
   const lv = { tab: 'overview', year: null, sort: 'date', page: null, onlyPending: false,
-    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE, month: null, mcats: null, micats: null, mkind: 'exp' };
+    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE, month: null, mcats: null, micats: null, mkind: 'exp', fs: '' };
 
-  function reset() { clearImp(); lv.mkind = 'exp'; lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; lv.month = null; lv.mcats = null; lv.micats = null; }
+  function reset() { clearImp(); lv.mkind = 'exp'; lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.fs = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; lv.month = null; lv.mcats = null; lv.micats = null; }
 
   function openYear(year) {
     lv.page = { type: 'year' }; lv.year = year; lv.tab = 'overview'; lv.n = PAGE;
-    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.month = null; lv.mcats = null; lv.micats = null;
+    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.fs = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.month = null; lv.mcats = null; lv.micats = null;
   }
 
   const mdOf = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
@@ -212,28 +212,23 @@ App.ViewsLedger = (function () {
   /* ---------- 大類內頁／細項內頁（同一個版型） ---------- */
   const scopeVal = (s, page) => !s ? 0 : page.type === 'sub' ? (s.bySub[page.g + '|' + page.s] || 0) : (s.byGroup[page.g] || 0);
 
+  // 一個畫面：金額＋占比 → 每年長條圖 → 細項表（只有它內部捲動）→ 帶條件跳到明細的按鈕
   function scopePageHtml(m) {
     const page = lv.page, gi = groupInfo(page.g), isSub = page.type === 'sub';
     const title = isSub ? page.s : gi.name;
-    let html = topbar(`‹ ${m.sel} 年`, title, m.sel + ' 年');
-    html += `<div style="--gc:${gi.color}">`;
+    let html = topbar(isSub ? `‹ ${gi.name}` : `‹ ${m.sel} 年`, title, m.sel + ' 年');
     if (m.r) {
       const v = scopeVal(m.r, page);
-      html += `<div class="nw-hero" style="padding-top:0"><div><div class="nw-num"><span class="pv">${fmt(v)}</span></div>
-        <div class="nw-day"><span class="pill">占${m.partial ? '同期' : '全年'} ${m.r.exp ? Math.round(v / m.r.exp * 100) : 0}%</span></div></div></div>
-        <div class="card"><div class="card-h"><span class="card-t">${esc(title)}・每年</span></div><div id="ly-chart"></div></div>`;
+      html += `<div class="lg-scope-hero"><span class="nw-num"><span class="pv">${fmt(v)}</span></span><span class="pill">占${m.partial ? '同期' : '全年'} ${m.r.exp ? Math.round(v / m.r.exp * 100) : 0}%</span></div>
+        <div class="card lg-scope-chart"><div class="card-h"><span class="card-t">${esc(title)}・每年</span></div><div id="ly-chart"></div></div>`;
       if (!isSub) {
         const rows = Object.keys(m.r.bySub).filter(k => k.startsWith(page.g + '|')).map(k => [k.slice(page.g.length + 1), m.r.bySub[k]]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
         const mx = Math.max(...rows.map(x => x[1]), 1);
-        html += `<div class="card pad0"><div class="list-h"><span>細項</span><span>點一項看它的每年變化與明細</span></div>${rows.map(([s, a]) => `<div class="sub2" data-act="sub" data-g="${page.g}" data-s="${esc(s)}"><div class="sub2-l"><b>${esc(s)}</b></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b><span class="pv">${fmt(a)}</span></b><small>${v ? Math.round(a / v * 100) : 0}%</small></div><span class="chev">›</span></div>`).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>`;
+        html += `<div class="card pad0 lg-subs" style="--gc:${gi.color}"><div class="list-h"><span>細項</span><span>${rows.length} 項</span></div><div class="lg-subs-body">${rows.map(([s, a]) => `<div class="sub2" data-act="sub" data-g="${page.g}" data-s="${esc(s)}"><div class="sub2-l"><b>${esc(s)}</b></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b><span class="pv">${fmt(a)}</span></b><small>${v ? Math.round(a / v * 100) : 0}%</small></div><span class="chev">›</span></div>`).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div></div>`;
       }
     }
-    const list = m.tx.filter(t => t.k === 'exp' && yearOf(t, m.sel) && (t.g || NONE) === page.g && (!isSub || t.s === page.s))
-      .sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.a - a.a);
-    const shown = list.slice(0, lv.n);
-    html += `<div class="card pad0"><div class="list-h"><span>${m.sel} 年明細</span><span>${list.length} 筆</span></div>${shown.map(txRow).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>`;
-    if (list.length > lv.n) html += moreHtml(list.length - lv.n);
-    return html + '</div>';
+    const count = m.tx.filter(t => t.k === 'exp' && yearOf(t, m.sel) && (t.g || NONE) === page.g && (!isSub || t.s === page.s)).length;
+    return html + `<button class="btn btn-ghost lg-tolist" data-act="tolist">看 ${m.sel} 年明細（${count} 筆）›</button>`;
   }
 
   // 圖：首頁＝每年收入 vs 支出；大類／細項內頁＝這個範圍每年一根
@@ -254,7 +249,7 @@ App.ViewsLedger = (function () {
     } else if (m.r && App.Charts.yearBars) {
       const page = lv.page;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), value: scopeVal(m.rows[i], page) }));
-      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; lv.micats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
+      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, height: 124, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; lv.micats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
     }
   }
 
@@ -277,7 +272,9 @@ App.ViewsLedger = (function () {
 
   function resHtml() {
     const state = L.getState(), { rows: base, all } = scoped(state);
-    let rows = lv.fg ? base.filter(t => t.g === lv.fg) : base;
+    // 大類條件：未分類＝沒有大類的支出；細項條件由大類／細項內頁帶入
+    let rows = !lv.fg ? base : base.filter(t => lv.fg === NONE ? t.k === 'exp' && !t.g : t.g === lv.fg);
+    if (lv.fs) rows = rows.filter(t => t.s === lv.fs);
     rows = rows.slice().sort((a, b) => lv.sort === 'amt' ? (b.a || 0) - (a.a || 0) || b.d.localeCompare(a.d) : b.d.localeCompare(a.d) || (b.a || 0) - (a.a || 0));
     const total = rows.length, cut = total > lv.n;
     if (cut) rows = rows.slice(0, lv.n);
@@ -293,7 +290,7 @@ App.ViewsLedger = (function () {
 
   function listControlsHtml() {
     const { rows } = scoped(L.getState());
-    return `<button class="chip${lv.month ? ' active' : ''}" data-act="month">${lv.month ? +lv.month + '月' : '全年'} ▾</button><button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}<button class="chip${lv.sort === 'amt' ? ' active' : ''}" data-act="sort">${lv.sort === 'amt' ? '金額' : '日期'}</button>`;
+    return `<button class="chip${lv.month ? ' active' : ''}" data-act="month">${lv.month ? +lv.month + '月' : '全年'} ▾</button>${lv.fs ? `<button class="chip active" data-act="clearsub">${esc(lv.fs)} ✕</button>` : ''}<button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}<button class="chip${lv.sort === 'amt' ? ' active' : ''}" data-act="sort">${lv.sort === 'amt' ? '金額' : '日期'}</button>`;
   }
 
   function listHtml() {
@@ -315,7 +312,7 @@ App.ViewsLedger = (function () {
   function bindRes(root) {
     const res = root.querySelector('#lg-res');
     if (!res) return;
-    root.querySelectorAll('[data-flt]').forEach(b => b.addEventListener('click', () => { lv.fg = b.dataset.flt; lv.n = PAGE; refreshRes(root); }));
+    root.querySelectorAll('[data-flt]').forEach(b => b.addEventListener('click', () => { lv.fg = b.dataset.flt; lv.fs = ''; lv.n = PAGE; refreshRes(root); }));
     const more = res.querySelector('#lg-more');
     if (more) more.addEventListener('click', () => { lv.n += PAGE; refreshRes(root); });
   }
@@ -695,15 +692,13 @@ App.ViewsLedger = (function () {
     const inner = page && (page.type === 'group' || page.type === 'sub');
     const body = inner ? scopePageHtml(m) : page && page.type === 'year' ? yearPageHtml(m) : homeHtml(m);
     const listTop = keep && root.querySelector('#lg-res') ? root.querySelector('#lg-res').scrollTop : 0;
-    root.innerHTML = `<div class="page"><div class="page-full${inner ? '' : ' lg-fit'}">${body}</div></div>`;
+    root.innerHTML = `<div class="page"><div class="page-full lg-fit">${body}</div></div>`;
     const res = root.querySelector('#lg-res');
     if (res) res.scrollTop = listTop;
     const full = root.querySelector('.page-full');
     if (top) full.scrollTop = top;
 
     drawCharts(root, m);
-    const more = root.querySelector('#lg-more');
-    if (more && !root.querySelector('#lg-res')) more.addEventListener('click', () => { lv.n += PAGE; draw(root, true); });
     bind(root);
     bindCommon(root);
     bindRes(root);
@@ -758,7 +753,18 @@ App.ViewsLedger = (function () {
       else if (a === 'pending') { openYear(Math.max(...homeYears(model()))); lv.tab = 'list'; lv.onlyPending = true; }
       else if (a === 'grp') { lv.page = { type: 'group', g: d.g }; lv.n = PAGE; }
       else if (a === 'sub') { lv.page = { type: 'sub', g: d.g, s: d.s }; lv.n = PAGE; }
-      else if (a === 'back') { lv.page = { type: 'year' }; lv.tab = 'overview'; lv.n = PAGE; }
+      else if (a === 'back') {
+        if (lv.page && lv.page.type === 'sub') lv.page = { type: 'group', g: lv.page.g };
+        else { lv.page = { type: 'year' }; lv.tab = 'overview'; }
+        lv.n = PAGE;
+      }
+      else if (a === 'tolist') {
+        // 帶著這一頁的大類（與細項）條件跳到該年的明細
+        const p = lv.page;
+        lv.page = { type: 'year' }; lv.tab = 'list'; lv.fg = p.g; lv.fs = p.type === 'sub' ? p.s : '';
+        lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.q = ''; lv.onlyPending = false; lv.month = null; lv.sort = 'date'; lv.n = PAGE;
+      }
+      else if (a === 'clearsub') { lv.fs = ''; lv.n = PAGE; }
       else return;
       draw(root, false);
     }; });
