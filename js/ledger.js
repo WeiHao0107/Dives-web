@@ -185,6 +185,158 @@ App.Ledger = (function () {
     return String(n || '').replace(/\s+-\s+(?:卡號(?:尾碼|末四碼)\s*[:：]?\s*\d{4}|[*＊xX•●]{2,}\d{4}|\d{4,})\s*$/, '').trim();
   }
 
+  function getState() { return App.Store.getLedger() || { v: 1, tx: [], map: {}, imports: [] }; }
+
+  function save(state) {
+    const ok = App.Store.setLedger(state);
+    if (ok) App.Sync && App.Sync.markDirty('ledger');
+    return ok;
+  }
+
+  // 各檔的去重統計只跟著預覽存活；不額外把檔案來源塞進每筆永久紀錄。
+  const importBatches = new WeakMap();
+
+  function previewImport(files) {
+    const state = getState();
+    const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
+    const manual = new Set(state.tx.filter(r => r.src === 'manual').map(r => r.d + '|' + r.a));
+    const preview = { add: [], skipped: 0, bad: 0, counts: { exp: 0, inc: 0, x: 0 }, rv: 0, cats: [], files: [], errors: [] };
+    const cats = new Map(), batches = [];
+    for (const file of files) {
+      const parsed = parseMoneybook(file.text, file.name);
+      if (parsed.error) { preview.errors.push({ name: file.name, error: parsed.error }); continue; }
+      preview.bad += parsed.bad;
+      preview.files.push({ name: file.name, from: parsed.from, to: parsed.to });
+      const batch = { hashes: [], skipped: 0 };
+      batches.push(batch);
+      // 相同列的序號以各檔為單位；跨檔則共用 seen，重疊區間才不會多匯一次。
+      for (const r of buildRecords(parsed.rows, state.map)) {
+        if (seen.has(r.h)) { preview.skipped++; batch.skipped++; continue; }
+        seen.add(r.h);
+        batch.hashes.push(r.h);
+        if (r.a !== null && manual.has(r.d + '|' + r.a)) r.rv = 1;
+        preview.add.push(r);
+        preview.counts[r.k]++;
+        preview.rv += r.rv;
+        if (!cats.has(r.mb)) cats.set(r.mb, { mb: r.mb, k: r.k, g: r.g, s: r.s, n: 0, total: 0, mapped: !!resolveMap(r.mb, state.map) });
+        const cat = cats.get(r.mb);
+        cat.n++;
+        cat.total += r.a || 0;
+      }
+    }
+    preview.cats = [...cats.values()].sort((a, b) => Number(a.mapped) - Number(b.mapped) || b.total - a.total);
+    importBatches.set(preview, batches);
+    return preview;
+  }
+
+  function commitImport(preview) {
+    const batches = importBatches.get(preview);
+    if (!batches) return { ok: false, added: 0 };
+    if (!preview.files.length) return { ok: true, added: 0 };
+    const state = getState(), seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
+    const added = new Set(), at = Date.now();
+    // 預覽開著時可能已有另一次匯入；寫入前再確認，避免覆蓋或重複新增。
+    for (const r of preview.add) {
+      if (seen.has(r.h)) continue;
+      seen.add(r.h);
+      added.add(r.h);
+      state.tx.push(r);
+    }
+    preview.files.forEach((file, i) => {
+      const batch = batches[i], count = batch.hashes.filter(h => added.has(h)).length;
+      state.imports.push({ at, file: file.name, from: file.from, to: file.to, added: count, skipped: batch.skipped + batch.hashes.length - count });
+    });
+    return save(state) ? { ok: true, added: added.size } : { ok: false, added: 0 };
+  }
+
+  function setMapping(mb, target) {
+    const state = getState();
+    if (target === null) delete state.map[mb];
+    else state.map = { ...state.map, [mb]: { ...target } };
+    let changed = 0;
+    for (const r of state.tx) {
+      if (r.mb !== mb || r.by !== 'map') continue;
+      const cur = r.cur === undefined ? 'TWD' : r.cur, amount = cur === 'TWD' ? r.a : r.fa;
+      // 四捨五入成 0 元仍保有原方向；此處只取分類結果，金額不跟著改寫。
+      const c = classify({ mb: r.mb, amt: r.sg * (amount || 1), cur, excl: r.k === 'x' && r.s === '已排除' }, state.map);
+      Object.assign(r, { k: c.k, g: c.g, s: c.s, rv: c.rv });
+      changed++;
+    }
+    return save(state) ? { ok: true, changed } : { ok: false, changed: 0 };
+  }
+
+  function addManual({ d, a, k, g, s, n, ac, memo }) {
+    a = Math.round(a);
+    if (!Number.isFinite(a) || a <= 0) return null;
+    const state = getState();
+    const record = { id: App.Store.uuid(), d, a, k, g: k === 'exp' ? g || null : null, s, n: n || '', ac: ac || '', src: 'manual', by: 'user', rv: 0 };
+    if (memo !== undefined) record.memo = memo;
+    state.tx.push(record);
+    return save(state) ? record : null;
+  }
+
+  function updateRecord(id, patch) {
+    const state = getState(), record = state.tx.find(r => r.id === id);
+    if (!record) return null;
+    const next = { ...record };
+    // 編輯只改可編輯欄位；原始來源、方向與雜湊必須保留，重匯才不會新增第二筆。
+    for (const key of ['d', 'a', 'k', 'g', 's', 'n', 'ac', 'memo', 'rv']) {
+      if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+    }
+    const foreign = record.cur !== undefined && record.cur !== 'TWD';
+    if (foreign && (next.k === 'exp' || next.k === 'inc') && (!Number.isInteger(next.a) || next.a <= 0)) return null;
+    if (next.a === null && (!foreign || next.k !== 'x')) return null;
+    if (Object.prototype.hasOwnProperty.call(patch, 'a') && next.a !== null) {
+      if (!Number.isFinite(next.a) || next.a <= 0) return null;
+      next.a = Math.round(next.a);
+      if (next.a <= 0) return null;
+    }
+    if (['k', 'g', 's'].some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
+      next.by = 'user';
+      next.rv = 0;
+      if (next.k !== 'exp') next.g = null;
+    }
+    Object.assign(record, next);
+    return save(state) ? record : null;
+  }
+
+  function deleteRecord(id) {
+    const state = getState(), index = state.tx.findIndex(r => r.id === id);
+    if (index < 0) return false;
+    state.tx.splice(index, 1);
+    return save(state);
+  }
+
+  function clearAll() { return save({ v: 1, tx: [], map: {}, imports: [] }); }
+  function pending() { return getState().tx.filter(r => r.rv === 1); }
+
+  function demoState(year) {
+    const state = { v: 1, tx: [], map: {}, imports: [] };
+    let seed = year >>> 0;
+    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const add = (ym, day, mb, n, base, spread, sg) => {
+      const id = 'demo-' + year + '-' + (state.tx.length + 1), a = base + Math.floor(random() * spread);
+      const row = { d: ym + '-' + String(day).padStart(2, '0'), amt: sg * a, cur: 'TWD', mb };
+      state.tx.push(Object.assign({}, classify(row, {}), { id, d: row.d, n, ac: '示範帳戶', mb, src: 'mb', by: 'map', sg, h: hash(id) }));
+    };
+    // 名稱全是虛構；固定種子、識別碼與時間，讓截圖及測試可以重現同一份全年資料。
+    for (let month = 1; month <= 12; month++) {
+      const ym = String(year).padStart(4, '0') + '-' + String(month).padStart(2, '0');
+      add(ym, 1, '住家', '示範寓所', 15000, 1000, -1);
+      add(ym, 3, '保險', '示範保障', 1800, 300, -1);
+      add(ym, 5, '薪資', '示範工作室', 72000, 5000, 1);
+      add(ym, 8, '利息所得', '示範存款', 100, 300, 1);
+      add(ym, 10, '生活用品', '示範雜貨舖', 600, 1500, -1);
+      add(ym, 12, '交通', '示範車站', 100, 500, -1);
+      add(ym, 15, '訂閱', '示範影音館', 200, 200, -1);
+      add(ym, 18, '休閒娛樂', '示範遊藝館', 300, 700, -1);
+      add(ym, 23, '購物', '示範選物舖', 1000, 8000, -1);
+      for (let day = 1; day <= 20; day++) add(ym, day, '飲食', '示範小食堂', 80, 250, -1);
+    }
+    state.imports.push({ at: Date.UTC(year, 0, 1), file: '示範資料.csv', from: year + '-01-01', to: year + '-12-31', added: state.tx.length, skipped: 0 });
+    return state;
+  }
+
   // 以年月與曆日直接運算，避免時區或夏令時間改變月份邊界。
   function shiftMonth(ym, offset) {
     const n = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + offset;
@@ -323,5 +475,6 @@ App.Ledger = (function () {
   }
 
   return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
+    getState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, monthCompare, monthlyAverage, years, yearSummary, yoy };
 })();

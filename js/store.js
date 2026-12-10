@@ -38,6 +38,7 @@ App.Store = (function () {
     allocUi: 'dives_alloc_ui',
     theme: 'dives_theme',
     futures: 'dives_futures',
+    ledger: 'dives_ledger',
     fxHist: 'dives_fx_hist',
     histCache: 'dives_hist_cache',
     inbox: 'dives_inbox',
@@ -113,6 +114,10 @@ App.Store = (function () {
   // ---- 期貨（設定 + 交易；結構見 App.Futures.DEFAULTS）----
   function getFutures() { return read(K.futures, null); }
   function setFutures(o) { write(K.futures, o); }
+
+  // 記帳需回報寫入結果，空間不足時不能把預覽當成已匯入。
+  function getLedger() { return read(K.ledger, null); }
+  function setLedger(o) { return write(K.ledger, o); }
 
   // ---- Realized ----  {id, symbol, shares, sellPrice, avgCost, realizedPnl, time(ms)}
   function getRealized() { return read(K.realized, []); }
@@ -282,6 +287,7 @@ App.Store = (function () {
     setDividends([]);
     setNotifications([]);
     setFutures(null);
+    setLedger(null);
     setInbox({ updatedAt: 0, items: [] }); setInboxDone({}); setInboxCfg({ acct: {} });
   }
 
@@ -290,6 +296,7 @@ App.Store = (function () {
     getTransactions, setTransactions,
     getMeta, setMeta, metaMap, upsertMeta, setAlias,
     getFutures, setFutures,
+    getLedger, setLedger,
     getRealized, setRealized,
     getSnapshots, setSnapshots,
     getAccount, setAccount,
