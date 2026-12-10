@@ -1055,3 +1055,10 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .imp-foot { display: flex; gap: 10px; margin: 14px 0 20px; }
 .imp-foot .btn { flex: 1; }
 .imp-foot .btn:disabled { opacity: 0.45; }
+
+/* 年度收支比較：只有一年時沒有年增欄；四年以上收窄欄寬，375px 也不橫向捲動 */
+.yt-row > span { min-width: 0; }
+.yt-row.no-yoy, .yt.no-yoy .yt-row { grid-template-columns: 78px repeat(var(--n), 1fr); }
+.yt.yt-tight .yt-row { grid-template-columns: 62px repeat(var(--n), minmax(0, 1fr)) 52px; padding-left: 10px; padding-right: 8px; font-size: 12px; }
+.yt.yt-tight.no-yoy .yt-row { grid-template-columns: 62px repeat(var(--n), minmax(0, 1fr)); }
+.yt-bad { display: block; font-size: 9px; font-weight: 500; color: var(--accent); line-height: 1.2; white-space: normal; }

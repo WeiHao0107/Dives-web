@@ -19,11 +19,11 @@ App.ViewsLedger = (function () {
 
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
   const lv = { tab: 'overview', ym: null, mode: 'amt', open: null, page: null, onlyPending: false,
-    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null };
+    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, year: null, ymode: null };
   const MAX_ROWS = 300;   // 搜尋全部月份時最多畫這麼多列，免得一次塞幾千個節點
 
   const thruYm = () => { const c = L.coverage(L.getState()); return c.through ? c.through.slice(0, 7) : null; };
-  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.ym = thruYm(); }
+  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.ymode = null; lv.ym = thruYm(); }
 
   // 以年月直接運算（Ledger 的 shiftMonth 沒有匯出）
   function shift(ym, off) {
@@ -356,8 +356,75 @@ App.ViewsLedger = (function () {
     });
   }
 
-  function yearPageHtml(ym) {
-    return topbar('‹ 記帳', '年度收支比較', '') + `<div class="card"><div class="empty" style="padding:24px 8px">年度收支比較在下一版提供</div></div>`;
+  // 年度收支比較：資料與口徑都在 Ledger.yearSummary；這裡只排版。回傳 html 與要畫的圖資料
+  function yearModel() {
+    const st = L.getState(), cov = L.coverage(st), tx = st.tx;
+    const ys = L.years(tx, cov);
+    if (!ys.length) return { ys };
+    const latest = ys[ys.length - 1];
+    const live = L.yearSummary(tx, cov, latest, 'full').estimated === true;   // 今年還沒過完才有「同期」可切
+    const mode = live ? (lv.ymode === 'full' ? 'full' : 'same') : 'full';
+    const n = live ? L.yearSummary(tx, cov, latest, 'same').months : 0;
+    const sel = ys.indexOf(lv.year) >= 0 ? lv.year : latest;
+    const rows = ys.map(y => L.yearSummary(tx, cov, y, mode));
+    return { ys, live, mode, n, sel, rows, idx: ys.indexOf(sel) };
+  }
+
+  const wanNum = v => (Math.abs(v) / 10000).toFixed(1);
+  const arrow = d => d > 0 ? '▲' : d < 0 ? '▼' : '';
+  // 百分比或點數的年增；null → 「—」
+  const yPct = (v, unit) => v === null || v === undefined ? '—'
+    : `<span style="color:${UI.pnlColor(v)}">${arrow(v) ? arrow(v) + ' ' : ''}${Math.abs(v).toFixed(1)}${unit || '%'}</span>`;
+  const yAmt = d => d === null || d === undefined ? '—' : `<span style="color:${UI.pnlColor(d)}">${arrow(d)} <span class="pv">${wan(Math.abs(d))}</span></span>`;
+  const signed = v => (v < 0 ? '−' : '') + wanNum(v);
+
+  function yearPageHtml() {
+    const m = yearModel();
+    let html = topbar('‹ 記帳', '年度收支比較', '');
+    if (!m.ys.length) return html + '<div class="card"><div class="empty" style="padding:24px 8px">資料還不滿一個完整的月份，之後再來看</div></div>';
+    const { ys, rows, mode, sel, idx } = m, r = rows[idx], prev = idx > 0 ? rows[idx - 1] : null;
+    const span = mode === 'same' ? `1–${m.n} 月` : '全年';
+    if (m.live) html += `<div class="seg seg-wide"><button class="seg-btn${mode === 'same' ? ' active' : ''}" id="ly-same" data-act="ymode" data-v="same">同期（1–${m.n}月）</button><button class="seg-btn${mode === 'full' ? ' active' : ''}" id="ly-full" data-act="ymode" data-v="full">全年</button></div>`;
+    html += `<div class="card"><div class="card-h"><span class="card-t">每年收入 vs 支出</span><span class="mut" style="font-size:12px">${span} · 單位：萬</span></div><div id="ly-chart"></div></div>`;
+    const bal = r.inc - r.exp, rate = r.inc ? bal / r.inc * 100 : null;
+    const label = r.estimated ? '（推估全年）' : `（${span}）`;
+    html += `<div class="day-h" style="padding-top:2px"><span>${sel} 年${label}</span><span>${prev ? '和 ' + ys[idx - 1] + ' 年比' : '沒有前一年可比'}</span></div>`;
+    const y = prev ? L.yoy(r, prev) : { inc: null, exp: null, bal: null, rate: null };
+    const tile = (k, v, d, col) => `<div class="bc"><div class="k">${k}</div><div class="v"${col ? ` style="color:${col}"` : ''}>${v}</div><div class="k" style="margin-top:3px;font-weight:600">${d}</div></div>`;
+    html += `<div class="card banner">${tile('收入', `<span class="pv">${wan(r.inc)}</span>`, yPct(y.inc))}${tile('支出', `<span class="pv">${wan(r.exp)}</span>`, yPct(y.exp))}`
+      + `${tile('結餘', `<span class="pv">${(bal < 0 ? '−' : '+') + wan(Math.abs(bal))}</span>`, yAmt(y.bal), UI.pnlColor(bal))}${tile('儲蓄率', rate === null ? '—' : Math.round(rate) + '%', yPct(y.rate, ' 點'))}</div>`;
+
+    // 逐年表格；年增欄只有一年時整欄不出現
+    const multi = ys.length > 1;
+    const bad = prev ? (r.incomplete || prev.incomplete) : true;
+    const cells = (get, kind) => rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}"${kind === 'bal' && i === idx ? ` style="color:${UI.pnlColor(get(x))}"` : ''}><span class="pv">${kind === 'bal' ? signed(get(x)) : (get(x) / 10000).toFixed(1)}</span></span>`).join('');
+    const line = (cls, lab, get, kind) => {
+      let yy = '';
+      if (multi) {
+        if (!prev || bad) yy = '—';
+        else if (kind === 'bal') yy = yAmt(get(r) - get(prev));
+        else { const a = get(r), b = get(prev); yy = b ? yPct((a - b) / b * 100) : '—'; }
+        yy = `<span>${yy}</span>`;
+      }
+      return `<div class="yt-row ${cls}"><span>${lab}</span>${cells(get, kind)}${yy}</div>`;
+    };
+    const incRows = L.INCOME_TYPES.filter(t => rows.some(x => (x.byInc[t] || 0) > 0)).map(t => line('sub', esc(t), x => x.byInc[t] || 0)).join('');
+    const grpRows = L.GROUPS.map(g => line('', `<i style="background:var(--g-${g.id})"></i>${esc(g.name)}`, x => x.byGroup[g.id] || 0)).join('');
+    const noneRow = rows.some(x => (x.byGroup[NONE] || 0) > 0) ? line('', `<i style="background:var(--chev)"></i>${esc(L.UNCAT)}`, x => x.byGroup[NONE] || 0) : '';
+    const head = rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${ys[i]}${x.incomplete ? '<small class="yt-bad">資料不完整</small>' : ''}</span>`).join('');
+    html += `<div class="card pad0 yt${multi ? '' : ' no-yoy'}${ys.length > 3 ? ' yt-tight' : ''}" style="--n:${ys.length}"><div class="yt-row h"><span>單位：萬</span>${head}${multi ? '<span>年增</span>' : ''}</div>`
+      + `${line('b', '收入', x => x.inc)}${incRows}${line('b', '支出', x => x.exp)}${grpRows}${noneRow}${line('b', '結餘', x => x.inc - x.exp, 'bal')}</div>`;
+    if (m.live) html += `<div class="hint">今年還沒過完：「同期」每年只比 1–${m.n} 月；「全年」把今年照 1–${m.n} 月的步調推估成 12 個月（圖上淺色的部分）。</div>`;
+    return html;
+  }
+
+  function drawYearChart(root) {
+    const el = root.querySelector('#ly-chart');
+    if (!el || !App.Charts || !App.Charts.yearPairs) return;
+    const m = yearModel();
+    if (!m.ys.length) return;
+    const years = m.ys.map((y, i) => { const s = m.rows[i]; return { year: y, label: String(y) + (s.estimated ? ' 推估' : ''), inc: s.inc, exp: s.exp, incActual: s.estimated ? s.actual.inc : undefined, expActual: s.estimated ? s.actual.exp : undefined }; });
+    App.Charts.yearPairs(el, { years, selected: m.sel, onPick: y => { lv.year = y; draw(root, true); } });
   }
 
   /* ---------- 匯入 Moneybook、分類對應表 ---------- */
@@ -552,7 +619,7 @@ App.ViewsLedger = (function () {
     if (!lv.ym || !L.monthHasData(lv.ym, cov)) lv.ym = cov.through.slice(0, 7);
     const ym = lv.ym, ctx = context(state.tx, cov, ym), page = lv.page;
     let body;
-    if (page && page.type === 'year') body = yearPageHtml(ym);
+    if (page && page.type === 'year') body = yearPageHtml();
     else if (page && (page.type === 'group' || page.type === 'sub')) body = scopePageHtml(ym, ctx, cov);
     else body = overviewHtml(ym, ctx, cov);
     const fab = !page ? V().fabHtml('lg-add', '新增') : '';   // 內頁不放 ＋
@@ -566,6 +633,7 @@ App.ViewsLedger = (function () {
       o.onPick = m => { if (L.monthHasData(m, cov)) { lv.ym = m; draw(root, true); } };
       App.Charts.stackedMonths(chart, o);
     }
+    if (page && page.type === 'year') drawYearChart(root);
     bind(root);
     bindCommon(root);
     bindRes(root);
@@ -603,7 +671,8 @@ App.ViewsLedger = (function () {
       else if (a === 'open') { lv.open = lv.open === d.g ? null : d.g; keep = true; }
       else if (a === 'grp') lv.page = { type: 'group', g: d.g };
       else if (a === 'sub') lv.page = { type: 'sub', g: d.g, s: d.s };
-      else if (a === 'year') lv.page = { type: 'year' };
+      else if (a === 'year') { lv.page = { type: 'year' }; lv.year = null; }
+      else if (a === 'ymode') { lv.ymode = d.v; keep = true; }
       else if (a === 'back') lv.page = lv.page && lv.page.type === 'sub' ? { type: 'group', g: lv.page.g } : null;
       else return;
       draw(root, keep);
