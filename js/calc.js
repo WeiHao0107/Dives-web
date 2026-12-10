@@ -1427,6 +1427,20 @@ App.Calc = (function () {
     return { total, buy, sell, fut, count };
   }
 
+  // 某段期間（含首尾，'YYYY-MM-DD'）賣出的已實現損益合計（TWD）。來源與「報表」的已實現相同（dives_realized）；
+  // 美股／加密以目前匯率換算，和 tradingStats 的做法一致。不含期貨與股息。
+  function realizedBetween(from, to) {
+    const mmap = S.metaMap(), rate = S.getFxRate() || 31.5;
+    let total = 0;
+    for (const r of S.getRealized()) {
+      const d = U.isoDate(new Date(r.time));
+      if ((from && d < from) || (to && d > to)) continue;
+      const market = U.normalizeMarketKey((mmap[r.symbol] && mmap[r.symbol].market) || U.guessMarketBySymbol(r.symbol));
+      total += (r.realizedPnl || 0) * ((market === U.Market.us || market === U.Market.crypto) ? rate : 1);
+    }
+    return total;
+  }
+
   // 對負債套用一期繳款：餘額扣 pay(不超付/不為負)，若指定現金帳戶則同幣別同步扣款
   function applyLiabilityPayment(liabilityId, amount, accountId) {
     const list = S.getLiabilities();
@@ -1447,6 +1461,6 @@ App.Calc = (function () {
     addStockDividend, addSplit, splitLabel, pendingSplits, skipSplit, normalizeSplits, dividendsTotalTwd, dividendsBetween, dividendsUpTo, addDividend, updateDividend, deleteDividend, sharesHeldBefore,
     deleteSymbol, saveTodaySnapshot, makeSnapshot, rebuildSnapshots, assetsSummary, leverageSummary, allocation, calendarPnl, groupCalendarPnl, groupPnl, symbolSeries, fxFn, capitalBase, athInfo, txCashDelta, cashLiabTwd,
     netWorthBuckets, findAbsurdFees, repairFees, buildGroupSeries, tradingStats, scopedStats, xirrRate, buildXirrFlows, portfolioXirr,
-    recurringDueDates, isoAddDays, priceOnOrBefore, planFee, applyLiabilityPayment, investedBetween, feesSummary,
+    recurringDueDates, isoAddDays, priceOnOrBefore, planFee, applyLiabilityPayment, investedBetween, realizedBetween, feesSummary,
   };
 })();
