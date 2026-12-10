@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dives 記帳樣稿</title>
+<style>
+:root{
+  --bg:#FAFAF9;--card:#fff;--text:#1C1917;--sub:#78716C;--divider:#E7E5E4;--primary:#57534E;--soft:#F5F5F4;
+  --accent:#6D5FD5;--gain:#E53935;--loss:#43A047;--glass:rgba(250,250,249,.92);--board:#ECE9E5;--chev:#C4C0BC;
+  --g-fixed:#4A82C8;--g-daily:#DE9526;--g-quality:#6D5FD5;--g-special:#1FA39A;
+  --c-debt:#4A82C8;--c-inc:#17805C;--c-inv:#6D5FD5;--c-exp:#E8823C;--c-gap:#A8A29E;
+  --us:#4A82C8;--tw:#E8823C;--cr:#9B59D0;
+}
+:root[data-theme=dark]{
+  --bg:#141312;--card:#1E1C1A;--text:#F2F0ED;--sub:#A19A93;--divider:#33302C;--primary:#C9C4BE;--soft:#292623;
+  --accent:#8B7FE8;--gain:#FF6157;--loss:#4CC15A;--glass:rgba(20,19,18,.9);--board:#0A0909;--chev:#57534E;
+  --g-fixed:#4F86DE;--g-daily:#C4862A;--g-quality:#8B7FE8;--g-special:#1F9A91;
+  --c-debt:#4F86DE;--c-inc:#1F7F5A;--c-inv:#8B7FE8;--c-exp:#D9772F;--c-gap:#6B655F;
+  --us:#5B95F5;--tw:#E8923C;--cr:#B07BE0;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{background:var(--board);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Segoe UI",Roboto,"Helvetica Neue",sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
+/* ---- 樣稿看板 ---- */
+.bd-head{max-width:1280px;margin:0 auto;padding:28px 20px 6px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+.bd-head h1{font-size:22px;margin:0 0 6px;font-weight:800;letter-spacing:-.3px}
+.bd-head p{margin:0;font-size:13px;color:var(--sub);max-width:72ch;line-height:1.6}
+.bd-theme{flex:none;padding:8px 14px;border-radius:20px;background:var(--card);border:1px solid var(--divider);font-size:13px;font-weight:600}
+.board{max-width:1280px;margin:0 auto;padding:18px 20px 60px;display:grid;grid-template-columns:repeat(auto-fill,minmax(375px,1fr));gap:36px 24px;justify-items:center}
+.shot{width:375px;max-width:100%}
+.cap{display:flex;gap:10px;margin:0 4px 10px;min-height:62px}
+.cap>b{flex:none;width:22px;height:22px;border-radius:50%;background:var(--text);color:var(--bg);font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.cap-t{font-size:15px;font-weight:700}
+.cap-d{font-size:12.5px;color:var(--sub);margin-top:2px;line-height:1.5}
+.phone{position:relative;width:100%;height:780px;border-radius:34px;border:1px solid var(--divider);background:var(--bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.10)}
+@media (max-width:430px){.board{padding:10px 0 40px;gap:30px 0}.shot{width:100%}.cap{margin:0 14px 10px;min-height:0}.phone{border-radius:0;border-left:0;border-right:0;box-shadow:none}.bd-head{padding:18px 14px 4px}}
+.scr{flex:1;min-height:0;overflow-y:auto;padding:14px 14px 90px;scrollbar-width:none}
+.scr::-webkit-scrollbar{display:none}
+/* ---- Dives 元件（沿用現有樣式） ---- */
+.card{background:var(--card);border-radius:14px;box-shadow:0 2px 4px rgba(0,0,0,.04);padding:14px;margin-bottom:12px}
+.pad0{padding:0;overflow:hidden}
+.nw-hero{padding:4px 4px 14px;display:flex;align-items:flex-start;gap:8px}
+.nw-cap{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.nw-cap svg{width:17px;height:17px;color:var(--sub)}
+.nw-num{font-size:36px;font-weight:800;letter-spacing:-.5px;margin-top:2px;line-height:1.15}
+.nw-day{font-size:14px;font-weight:700;margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nw-btns{display:flex;align-items:center;gap:8px;flex:none}
+.mut{color:var(--sub);font-weight:500}
+.pill{font-size:12px;font-weight:600;color:var(--primary);background:var(--soft);padding:2px 8px;border-radius:8px}
+.mon{display:flex;align-items:center;gap:2px;font-size:13px;font-weight:700;color:var(--primary);margin:0 0 8px -7px}
+.mon-b{width:26px;height:26px;border-radius:50%;font-size:17px;color:var(--sub);line-height:1}
+.mon-b:active{background:var(--soft)}
+.mon em{font-style:normal;font-size:11px;font-weight:600;color:var(--sub);background:var(--soft);padding:2px 7px;border-radius:7px;margin-left:4px}
+.ref-btn{position:relative;flex:none;width:34px;height:34px;border-radius:50%;background:var(--card);border:1px solid var(--divider);color:var(--primary);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.ref-btn svg{width:17px;height:17px}
+.ntf-dot{position:absolute;top:5px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--gain)}
+.hist-pill{height:34px;padding:0 12px 0 10px;border-radius:17px;background:var(--card);border:1px solid var(--divider);box-shadow:0 1px 4px rgba(0,0,0,.08);display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:var(--primary)}
+.hist-pill svg{width:16px;height:16px}
+.callout{outline:2px solid var(--accent);outline-offset:3px}
+.seg{display:inline-flex;background:var(--soft);border-radius:9px;padding:2px}
+.seg-wide{display:flex;width:100%;margin-bottom:12px}.seg-wide .seg-btn{flex:1}
+.seg-btn{padding:6px 14px;font-size:13px;border-radius:7px;color:var(--sub);font-weight:500}
+.seg-btn.active{background:var(--card);color:var(--text);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.banner{display:flex;align-items:center;padding:12px 6px}
+.bc{flex:1;text-align:center;border-right:1px solid var(--divider);min-width:0}
+.bc:last-of-type{border-right:none}
+.bc .k{font-size:11px;color:var(--sub)}.bc .v{font-size:14px;font-weight:700;margin-top:3px;white-space:nowrap}
+.bn-chev{color:var(--chev);font-size:20px;padding:0 6px 0 2px}
+.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.card-t{font-size:15px;font-weight:700}
+.card-h .seg-btn{padding:4px 11px;font-size:12px}
+svg .grid{stroke:var(--divider);stroke-width:1}
+svg .zero{stroke:var(--sub);stroke-width:1}
+svg .ax{font-size:9.5px;fill:var(--sub)}
+svg .xl{font-size:10px;fill:var(--sub);text-anchor:middle}
+svg .xl.on{fill:var(--text);font-weight:800}
+svg .avg{stroke:var(--primary);stroke-width:1;stroke-dasharray:3 3}
+svg .avg-t{font-size:9.5px;fill:var(--primary);font-weight:700;text-anchor:end;paint-order:stroke;stroke:var(--card);stroke-width:3px}
+svg .hit{cursor:pointer}
+.chart-legend{display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 2px 0;font-size:12px;color:var(--sub)}
+.lg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.lg.dot i{border-radius:50%;background:var(--text)}
+.lg.avgk i{width:14px;height:0;border-top:1.5px dashed var(--primary);border-radius:0;vertical-align:3px}
+/* 大類卡 */
+.gcard{background:var(--card);border-radius:14px;box-shadow:0 2px 4px rgba(0,0,0,.04);margin-bottom:12px;border-left:4px solid var(--gc);overflow:hidden}
+.g-head{display:flex;align-items:center;gap:12px;width:100%;padding:14px 14px 14px 12px;text-align:left}
+.g-head:active{background:var(--soft)}
+.ring{width:44px;height:44px;flex:none}
+.ring-t{fill:none;stroke:var(--soft);stroke-width:4.5}
+.ring-v{fill:none;stroke-width:4.5;stroke-linecap:round}
+.ring text{font-size:11px;font-weight:800;fill:var(--text)}
+.g-mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.g-name{font-size:17px;font-weight:700}
+.g-name small{font-size:12px;font-weight:500;color:var(--sub);margin-left:7px}
+.g-sub{font-size:12px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g-right{text-align:right;flex:none;display:flex;flex-direction:column}
+.g-amt{font-size:19px;font-weight:800;letter-spacing:-.3px}
+.g-dl{font-size:11.5px;font-weight:600;margin-top:2px}
+.g-body{border-top:1px solid var(--divider);padding:6px 14px 10px 12px}
+.sub-row{display:flex;align-items:center;gap:10px;height:34px;font-size:13.5px}
+.sub-n{flex:0 0 100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub-bar{flex:1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.sub-bar i{display:block;height:100%;border-radius:3px;background:var(--gc)}
+.sub-a{flex:0 0 58px;text-align:right;font-weight:700}
+.sub-p{flex:0 0 32px;text-align:right;font-size:11.5px;color:var(--sub)}
+.sub2{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;border-bottom:1px solid var(--divider)}
+.sub2:last-child{border-bottom:none}
+.sub2 b{display:block;font-size:14px;font-weight:700}
+.sub2 small{display:block;font-size:11px;color:var(--sub);margin-top:1px}
+.sub2-l{flex:0 0 108px;min-width:0}.sub2-r{flex:0 0 62px;text-align:right}
+.chev{color:var(--chev);font-size:19px}
+/* 明細列 */
+.list-h{display:flex;justify-content:space-between;padding:11px 14px;font-size:12px;color:var(--sub);border-bottom:1px solid var(--divider)}
+.tx-row{display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 14px;border-bottom:1px solid var(--divider)}
+.tx-row:last-child{border-bottom:none}
+.tile{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;background:color-mix(in srgb,var(--gc) 17%,transparent);color:var(--text)}
+.tx-main{flex:1;min-width:0}
+.tx-sym{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx-sub{font-size:11px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx-amt{font-size:14px;font-weight:700;white-space:nowrap}
+.rv{font-size:10px;font-weight:700;color:var(--primary);border:1px solid var(--chev);border-radius:5px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.day-h{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);padding:10px 4px 6px}
+.tx-type{font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px;flex:none}
+.tx-type.buy{background:rgba(229,57,53,.12);color:var(--gain)}
+.tx-type.evt{background:var(--soft);color:var(--sub)}
+.tx-bar{display:flex;gap:8px;margin-bottom:10px}
+.search{flex:1;height:42px;border:1px solid var(--divider);border-radius:10px;background:var(--card);padding:0 12px;display:flex;align-items:center;color:var(--sub);font-size:15px}
+.tx-funnel{flex:none;width:42px;height:42px;border:1px solid var(--divider);border-radius:10px;background:var(--card);color:var(--primary);display:flex;align-items:center;justify-content:center}
+.tx-funnel svg{width:20px;height:20px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{white-space:nowrap;padding:6px 13px;border-radius:20px;background:var(--soft);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.chip i{width:8px;height:8px;border-radius:50%}
+.chip.active{background:var(--text);color:var(--bg);font-weight:700}
+.topbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:2px 2px 14px}
+.topbar .back{font-size:15px;font-weight:600;color:var(--accent)}
+.topbar .tb-t{font-size:16px;font-weight:800}
+.topbar .tb-r{text-align:right;font-size:13px;color:var(--sub)}
+.tabbar{flex:none;height:58px;display:flex;background:var(--glass);border-top:1px solid var(--divider);z-index:6}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:var(--sub)}
+.tab i{display:flex;height:24px;align-items:center}.tab svg{width:23px;height:23px}
+.tab.on{color:var(--accent);font-weight:700}
+.fab{position:absolute;right:18px;bottom:74px;width:56px;height:56px;border-radius:50%;background:var(--accent);opacity:.9;color:#fff;font-size:30px;font-weight:300;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(109,95,213,.4);z-index:5}
+/* 新增面板 */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.38);display:flex;align-items:flex-end;z-index:10}
+.sheet{width:100%;max-height:93%;background:var(--bg);border-radius:18px 18px 0 0;display:flex;flex-direction:column}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--divider)}
+.sheet-title{font-size:16px;font-weight:700}
+.sheet-body{overflow-y:auto;padding:14px 16px;scrollbar-width:none}
+.sheet-foot{display:flex;gap:10px;padding:12px 16px 18px;border-top:1px solid var(--divider)}
+.btn{flex:1;height:46px;border-radius:12px;font-size:15px;font-weight:700;background:var(--soft);color:var(--text);display:flex;align-items:center;justify-content:center}
+.btn.pri{background:var(--accent);color:#fff}
+.amt-in{text-align:center;padding:8px 0 4px}
+.amt-in small{display:block;font-size:12px;color:var(--sub)}
+.amt-in b{font-size:38px;font-weight:800;letter-spacing:-.5px}
+.fld-l{font-size:12px;color:var(--sub);margin:14px 2px 7px}
+.gsel{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.gsel span{padding:9px 0;border-radius:10px;background:var(--card);border:1.5px solid var(--divider);font-size:13px;font-weight:600;text-align:center}
+.gsel span.on{border-color:var(--gc);background:color-mix(in srgb,var(--gc) 13%,var(--card))}
+.ssel{display:flex;flex-wrap:wrap;gap:8px}
+.ssel span{padding:7px 12px;border-radius:18px;background:var(--soft);font-size:13px}
+.ssel span.on{background:color-mix(in srgb,var(--gc) 22%,var(--card));box-shadow:inset 0 0 0 1.5px var(--gc);font-weight:700}
+.hint{font-size:12px;color:var(--sub);background:var(--soft);border-radius:10px;padding:9px 11px;margin-top:10px;line-height:1.55}
+.frow{display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 14px;border-bottom:1px solid var(--divider);font-size:14px}
+.frow:last-child{border-bottom:none}.frow span:first-child{color:var(--sub)}
+/* 匯入 */
+.imp-row{padding:12px 14px;border-bottom:1px solid var(--divider)}
+.imp-row:last-child{border-bottom:none}
+.imp-top{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600}
+.imp-top span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-map{display:flex;align-items:center;gap:6px;margin-top:7px;font-size:12px;color:var(--sub);flex-wrap:wrap}
+.imp-sel{padding:4px 9px;border-radius:8px;background:color-mix(in srgb,var(--gc) 16%,transparent);color:var(--text);font-weight:700;font-size:12px}
+.prog{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:10px 0 8px}
+.prog i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.map-row{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--divider)}
+.map-row:last-child{border-bottom:none}
+.map-l{flex:0 0 98px;min-width:0}
+.map-l b{display:block;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.map-l small{display:block;font-size:11px;color:var(--sub);margin-top:1px}
+.map-arrow{color:var(--chev);flex:none}
+.map-row .imp-sel{margin-left:auto;white-space:nowrap}
+.map-t{flex:1;font-size:12.5px;color:var(--sub);line-height:1.5}
+/* 淨資產變化 */
+.br-row{padding:10px 14px;border-bottom:1px solid var(--divider)}
+.br-top{display:flex;align-items:baseline;gap:8px;font-size:14px;font-weight:600}
+.br-top i{width:9px;height:9px;border-radius:2px;flex:none}
+.br-top b{margin-left:auto;font-weight:700;white-space:nowrap}
+.br-top small{color:var(--sub);font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br-track{position:relative;height:6px;margin-top:8px;border-radius:3px;background:var(--soft)}
+.br-track::after{content:'';position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--sub);opacity:.55}
+.br-track span{position:absolute;top:0;bottom:0;border-radius:3px}
+.br-sum{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;font-size:15px;font-weight:800}
+.mcard{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-radius:14px;box-shadow:0 2px 4px rgba(0,0,0,.04);margin-bottom:12px;border-left:4px solid var(--gc);padding:14px 14px 14px 16px}
+.mcard .g-mid{min-width:0}
+/* 年度收支比較 */
+svg .vl{font-size:9.5px;font-weight:700;fill:var(--text);text-anchor:middle}
+.yt{font-size:12.5px}
+.yt-row{display:grid;grid-template-columns:78px repeat(var(--n),1fr) 56px;align-items:center;padding:8px 12px 8px 14px;border-bottom:1px solid var(--divider);text-align:right;color:var(--sub)}
+.yt-row:last-child{border-bottom:none}
+.yt-row>span:first-child{text-align:left;color:var(--text);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.yt-row i{width:8px;height:8px;border-radius:2px;flex:none}
+.yt-row .on{color:var(--text);font-weight:700}
+.yt-row.h{font-size:11px}.yt-row.h>span:first-child{color:var(--sub)}
+.yt-row.b{font-weight:700}.yt-row.b>span:first-child{font-weight:800}
+.yt-row.sub>span:first-child{padding-left:14px;color:var(--primary)}
+.lg.est i{opacity:.35}
+</style>
+</head>
+<body>
+<header class="bd-head">
+  <div>
+    <h1>Dives 記帳 · UI 樣稿</h1>
+    <p>畫面裡所有數字都是<b>假資料</b>，只用來示範版面與互動。對應設計文件 <code>2026-12-10-ledger-design.md</code>；畫面 7（淨資產變化）屬於之後的專案 B。畫面 1、3、6、7 可以點。</p>
+  </div>
+  <button class="bd-theme" id="theme">切換深色</button>
+</header>
+<main class="board" id="board"></main>
+
+<script src="data.js"></script>
+<script>
+const D = window.MB, TX = D.tx;
+const G = [
+  { id: 'fixed', n: '固定支出', subs: ['貸款', '房租', '稅金', '保險', '電信及網路費', '社區管理費'] },
+  { id: 'daily', n: '日常生活', subs: ['飲食', '家用採購', '交通', '水電瓦斯', '健康醫療', '健康保健', '個人照護', '維修保養', '規費及罰單', '日常服飾', '現金消費'] },
+  { id: 'quality', n: '生活品質', subs: ['訂閱費用', '娛樂費用', '運動健身', '學習進修', '興趣活動'] },
+  { id: 'special', n: '特殊消費', subs: ['高級餐廳', '旅遊', '電子產品', '家具及家電', '購物', '運動及戶外裝備', '贈禮', '報名費', '特殊醫療', '搬家及裝潢'] }];
+const ALL = G.map(g => g.id);
+const SHORT = { 社區管理費: '管理', 健康醫療: '醫療', 個人照護: '照護', 日常服飾: '服飾', 運動健身: '健身', 健康保健: '保健', 高級餐廳: '餐廳', 電子產品: '3C', 家具及家電: '家電', 運動及戶外裝備: '裝備', 特殊醫療: '特醫', 電信及網路費: '電信' };
+const MS = Array.from({ length: 12 }, (_, i) => '2026-' + String(i + 1).padStart(2, '0'));
+const M = {}; MS.forEach(m => M[m] = { t: 0, g: { fixed: 0, daily: 0, quality: 0, special: 0 }, s: {}, tx: [] });
+TX.forEach(t => { const b = M[t.d.slice(0, 7)]; if (!b) return; b.t += t.a; b.g[t.g] += t.a; const k = t.g + '|' + t.s; b.s[k] = (b.s[k] || 0) + t.a; b.tx.push(t); });
+const CUR = '2026-12', CUR_DAY = 7;                      // 資料到 12/7
+const FULL = MS.filter(m => m !== CUR);
+const sum = a => a.reduce((s, x) => s + x, 0);
+const f = n => Math.round(n).toLocaleString('en-US');
+const wan = n => Math.abs(n) >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '萬' : f(n);
+const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + f(Math.abs(n));
+const pc = v => v > 0 ? 'var(--gain)' : v < 0 ? 'var(--loss)' : 'var(--sub)';
+const mL = m => +m.slice(5) + '月';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const INC = m => sum(Object.values(D.income[m] || {}));
+// ↓ 示意數字（實作時取自 Dives 既有的每日快照、負債紀錄）
+const INV = [85000, -126000, 42000, 208000, -64000, 131000, 96000, -178000, 61000, 152000, 214300, -31000];
+const DEBT = [16800, 16900, 31200, 19600, 19700, 19800, 19900, 20000, 20100, 20200, 20300, 0];
+const GAP = [-3200, 1800, -5400, 2600, -900, -4100, 3300, -2700, 1500, -3800, -4460, 0];
+const NW0 = 4650000;
+
+const sv = (p, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" ${fill ? '' : 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'}>${p}</svg>`;
+const ICON = {
+  assets: sv('<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M16.5 14.5h1.5"/>'),
+  portfolio: sv('<path d="M11 2.05A10 10 0 1 0 21.95 13H11V2.05z"/><path d="M13 2.05V11h8.95A10 10 0 0 0 13 2.05z" opacity=".55"/>', 1),
+  report: sv('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M3 14.5h18M9 4.5v15M15 4.5v15" stroke-width="1.5"/>'),
+  ledger: sv('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8.5h5M9.5 12.5h5"/>'),
+  settings: sv('<path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54A.48.48 0 0 0 14.32 2h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.47c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>', 1),
+  bell: sv('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
+  eye: sv('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>'),
+  hist: sv('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'),
+  funnel: sv('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
+};
+const TABS = [['assets', '資產'], ['portfolio', '投資'], ['report', '報表'], ['ledger', '記帳'], ['settings', '設定']];
+const tabbar = a => `<nav class="tabbar">${TABS.map(([id, n]) => `<span class="tab ${id === a ? 'on' : ''}"><i>${ICON[id]}</i>${n}</span>`).join('')}</nav>`;
+const bell = `<span class="ref-btn">${ICON.bell}<i class="ntf-dot"></i></span>`;
+
+function dl(cur, prev) {
+  if (!prev) return cur ? '<span class="mut">上月無</span>' : '';
+  const d = cur - prev; if (!d) return '<span class="mut">持平</span>';
+  return `<span style="color:var(--${d > 0 ? 'gain' : 'loss'})">${d > 0 ? '▲' : '▼'} ${f(Math.abs(d))} (${Math.abs(d / prev * 100).toFixed(1)}%)</span>`;
+}
+// 未過完的月份 → 和上月同期比
+function prevTotal(m, gid) {
+  const i = MS.indexOf(m); if (i <= 0) return 0; const p = M[MS[i - 1]];
+  if (m !== CUR) return gid ? p.g[gid] : p.t;
+  return sum(p.tx.filter(t => +t.d.slice(8) <= CUR_DAY && (!gid || t.g === gid)).map(t => t.a));
+}
+function barPath(x, y, w, h, r, side) {              // 外端圓角、靠基準線那端直角
+  r = Math.min(r, h, w / 2);
+  return side === 'top' ? `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`
+    : `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
+}
+const niceStep = v => [2000, 5000, 10000, 20000, 50000, 100000, 200000].find(s => v / s <= 4.6) || 500000;
+
+// 每月堆疊長條（gids 只給一個 → 單一大類的走勢）
+function stackChart(sel, mode, gids, act) {
+  const W = 319, H = 178, T = 14, B = 20, L = 30, ph = H - T - B, slot = (W - L) / 12, bw = 15;
+  const tot = m => sum(gids.map(id => M[m].g[id]));
+  const avg = sum(FULL.map(tot)) / FULL.length, raw = Math.max(...MS.map(tot), 1);
+  const pct = mode === 'pct', max = pct ? 1 : raw * 1.06, step = pct ? 0.5 : niceStep(raw);
+  const Y = v => T + ph - v / max * ph;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="每月支出走勢">`;
+  for (let v = 0; v <= max + 1e-9; v += step) { s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${pct ? v * 100 + '%' : v ? wan(v) : '0'}</text>`; }
+  MS.forEach((m, i) => {
+    const b = M[m], x = L + i * slot + (slot - bw) / 2, t = tot(m) || 1;
+    const segs = gids.map(id => ({ id, v: pct ? b.g[id] / t : b.g[id] })).filter(z => z.v > 0);
+    let y = Y(0); s += `<g opacity="${m === sel ? 1 : .36}">`;
+    segs.forEach((z, j) => {
+      const h = z.v / max * ph; y -= h; const hh = Math.max(h - (j ? 2 : 0), 1);
+      s += j === segs.length - 1 ? `<path d="${barPath(x, y, bw, hh, 4, 'top')}" style="fill:var(--g-${z.id})"/>` : `<rect x="${x}" y="${y}" width="${bw}" height="${hh}" style="fill:var(--g-${z.id})"/>`;
+    });
+    s += `</g><text class="xl ${m === sel ? 'on' : ''}" x="${x + bw / 2}" y="${H - 5}">${i + 1}</text>`;
+  });
+  if (!pct) s += `<line class="avg" x1="${L}" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}"/>`;
+  MS.forEach((m, i) => { const b = M[m]; s += `<rect class="hit" ${act ? `data-act="${act}" data-m="${m}"` : ''} x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"><title>${mL(m)}　${f(tot(m))}${gids.length > 1 ? '\n' + G.map(g => g.n + ' ' + f(b.g[g.id])).join('\n') : ''}</title></rect>`; });
+  return s + '</svg>' + `<div class="chart-legend">${gids.length > 1 ? G.map(g => `<span class="lg"><i style="background:var(--g-${g.id})"></i>${g.n}</span>`).join('') : ''}${pct ? '' : `<span class="lg avgk"><i></i>月均 ${wan(avg)}</span>`}</div>`;
+}
+function ring(p, id) {
+  const r = 17, c = 2 * Math.PI * r;
+  return `<svg class="ring" viewBox="0 0 44 44"><circle class="ring-t" cx="22" cy="22" r="${r}"/><circle class="ring-v" cx="22" cy="22" r="${r}" style="stroke:var(--g-${id})" stroke-dasharray="${(c * Math.min(p, 1)).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle">${Math.round(p * 100)}%</text></svg>`;
+}
+const txRow = (t, date) => `<div class="tx-row" style="--gc:var(--g-${t.g})"><span class="tile">${SHORT[t.s] || t.s.slice(0, 2)}</span><div class="tx-main"><div class="tx-sym">${esc(t.n)}${t.rv ? '<span class="rv">待確認</span>' : ''}</div><div class="tx-sub">${t.s} · ${esc(t.ac)}${date ? ' · ' + t.d.slice(5).replace('-', '/') : ''}</div></div><div class="tx-amt">${f(t.a)}</div></div>`;
+
+function hero(m, live) {
+  const b = M[m], part = m === CUR, a = live ? 'data-act="mon"' : '';
+  return `<div class="nw-hero"><div style="min-width:0;flex:1">
+    <div class="mon"><button class="mon-b" ${a} data-d="-1" aria-label="上個月">‹</button><span>2026年${mL(m)}</span><button class="mon-b" ${a} data-d="1" aria-label="下個月">›</button>${part ? '<em>至 12/7</em>' : ''}</div>
+    <div class="nw-cap">支出 (TWD) ${ICON.eye}</div>
+    <div class="nw-num">${f(b.t)}</div>
+    <div class="nw-day">${dl(b.t, prevTotal(m))}<span class="mut">${part ? '比上月同期' : '比上月'}</span><span class="pill">月均 ${wan(sum(FULL.map(x => M[x].t)) / FULL.length)}</span></div>
+  </div><div class="nw-btns">${bell}</div></div>`;
+}
+const segTop = on => `<div class="seg seg-wide"><span class="seg-btn ${on === 0 ? 'active' : ''}" style="text-align:center">總覽</span><span class="seg-btn ${on === 1 ? 'active' : ''}" style="text-align:center">明細</span></div>`;
+
+/* ---------- 1 記帳・總覽 ---------- */
+const S1 = { m: '2026-11', mode: 'amt', open: 'special' };
+function f1() {
+  const m = S1.m, b = M[m], inc = INC(m), bal = inc - b.t;
+  const cards = G.map(g => {
+    const v = b.g[g.id], p = b.t ? v / b.t : 0, open = S1.open === g.id;
+    const subs = g.subs.map(s => [s, b.s[g.id + '|' + s] || 0]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    return `<div class="gcard" style="--gc:var(--g-${g.id})"><button class="g-head" data-act="open" data-g="${g.id}">${ring(p, g.id)}
+      <span class="g-mid"><span class="g-name">${g.n}<small>${subs.length} 項</small></span><span class="g-sub">${subs.slice(0, 3).map(x => x[0]).join('、') || '這個月沒有支出'}</span></span>
+      <span class="g-right"><span class="g-amt">${f(v)}</span><span class="g-dl">${dl(v, prevTotal(m, g.id))}</span></span></button>
+      ${open && subs.length ? `<div class="g-body">${subs.map(([s, a]) => `<div class="sub-row"><span class="sub-n">${s}</span><span class="sub-bar"><i style="width:${(a / subs[0][1] * 100).toFixed(1)}%"></i></span><span class="sub-a">${f(a)}</span><span class="sub-p">${(a / v * 100).toFixed(0)}%</span></div>`).join('')}</div>` : ''}</div>`;
+  }).join('');
+  const top = [...b.tx].sort((x, y) => y.a - x.a).slice(0, 5);
+  return `<div class="scr">${hero(m, 1)}${segTop(0)}
+    <div class="card banner"><div class="bc"><div class="k">收入</div><div class="v">${inc ? f(inc) : '—'}</div></div><div class="bc"><div class="k">結餘</div><div class="v" style="color:${pc(bal)}">${inc ? sg(bal) : '—'}</div></div><div class="bc"><div class="k">儲蓄率</div><div class="v">${inc ? (bal / inc * 100).toFixed(0) + '%' : '—'}</div></div><span class="bn-chev">›</span></div>
+    <div class="card"><div class="card-h"><span class="card-t">每月走勢</span><span class="seg"><button class="seg-btn ${S1.mode === 'amt' ? 'active' : ''}" data-act="mode" data-v="amt">金額</button><button class="seg-btn ${S1.mode === 'pct' ? 'active' : ''}" data-act="mode" data-v="pct">比例</button></span></div>
+      ${stackChart(m, S1.mode, ALL, 'pick')}</div>
+    ${cards}
+    <div class="card pad0"><div class="list-h"><span>${mL(m)}大筆支出</span><span>看全部 ›</span></div>${top.map(t => txRow(t, 1)).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>
+  </div><span class="fab">＋</span>${tabbar('ledger')}`;
+}
+
+/* ---------- 2 大類內頁 ---------- */
+function f2(gid, m) {
+  const g = G.find(x => x.id === gid), b = M[m], v = b.g[gid], i = MS.indexOf(m), last6 = MS.slice(Math.max(0, i - 6), i);
+  const subs = g.subs.map(s => [s, b.s[gid + '|' + s] || 0, sum(last6.map(x => M[x].s[gid + '|' + s] || 0)) / last6.length]).filter(x => x[1] > 0 || x[2] > 0).sort((x, y) => y[1] - x[1]);
+  const mx = Math.max(...subs.map(x => x[1]), 1), list = b.tx.filter(t => t.g === gid);
+  return `<div class="scr" style="--gc:var(--g-${gid})"><div class="topbar"><span class="back">‹ 記帳</span><span class="tb-t">${g.n}</span><span class="tb-r">2026年${mL(m)}</span></div>
+    <div class="nw-hero" style="padding-top:0"><div><div class="nw-num">${f(v)}</div><div class="nw-day">${dl(v, prevTotal(m, gid))}<span class="mut">比上月</span><span class="pill">占本月 ${(v / b.t * 100).toFixed(0)}%</span></div></div></div>
+    <div class="card"><div class="card-h"><span class="card-t">${g.n}・每月走勢</span></div>${stackChart(m, 'amt', [gid])}</div>
+    <div class="card pad0"><div class="list-h"><span>細項</span><span>點一項看它的走勢與明細</span></div>${subs.map(([s, a, av]) => `<div class="sub2"><div class="sub2-l"><b>${s}</b><small>近6月均 ${f(av)}</small></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b>${f(a)}</b><small>${v ? (a / v * 100).toFixed(0) : 0}%</small></div><span class="chev">›</span></div>`).join('')}</div>
+    <div class="card pad0"><div class="list-h"><span>${mL(m)}明細</span><span>${list.length} 筆</span></div>${list.slice(0, 6).map(t => txRow(t, 1)).join('')}</div>
+  </div>${tabbar('ledger')}`;
+}
+
+/* ---------- 3 明細 ---------- */
+const S3 = { g: '' };
+function f3() {
+  const m = '2026-11', list = M[m].tx.filter(t => !S3.g || t.g === S3.g), days = {};
+  list.forEach(t => (days[t.d] = days[t.d] || []).push(t));
+  const wk = ['日', '一', '二', '三', '四', '五', '六'];
+  return `<div class="scr">${hero(m)}${segTop(1)}
+    <div class="tx-bar"><div class="search">搜尋店家、說明或細項</div><span class="tx-funnel">${ICON.funnel}</span></div>
+    <div class="chips"><button class="chip ${S3.g ? '' : 'active'}" data-act="flt" data-g="">全部 ${M[m].tx.length}</button>${G.map(g => `<button class="chip ${S3.g === g.id ? 'active' : ''}" data-act="flt" data-g="${g.id}"><i style="background:var(--g-${g.id})"></i>${g.n}</button>`).join('')}</div>
+    ${Object.keys(days).sort().reverse().map(d => `<div class="day-h"><span>${+d.slice(5, 7)}月${+d.slice(8)}日 週${wk[new Date(d).getDay()]}</span><span>${f(sum(days[d].map(t => t.a)))}</span></div><div class="card pad0" style="margin-bottom:4px">${days[d].map(t => txRow(t)).join('')}</div>`).join('')}
+  </div><span class="fab">＋</span>${tabbar('ledger')}`;
+}
+
+/* ---------- 4 新增紀錄 ---------- */
+function f4() {
+  const g = G[1];
+  return `<div class="scr">${hero('2026-12')}${segTop(0)}</div>${tabbar('ledger')}
+  <div class="dim"><div class="sheet" style="--gc:var(--g-daily)"><div class="sheet-head"><span class="sheet-title">新增紀錄</span><span class="mut">✕</span></div>
+    <div class="sheet-body"><div class="seg seg-wide"><span class="seg-btn active" style="text-align:center">支出</span><span class="seg-btn" style="text-align:center">收入</span></div>
+      <div class="amt-in"><small>金額 (TWD)</small><b>180</b></div>
+      <div class="fld-l">大類</div><div class="gsel">${G.map(x => `<span class="${x.id === g.id ? 'on' : ''}" style="--gc:var(--g-${x.id})">${x.n}</span>`).join('')}</div>
+      <div class="fld-l">細項</div><div class="ssel">${g.subs.map(s => `<span class="${s === '飲食' ? 'on' : ''}">${s}</span>`).join('')}</div>
+      <div class="card pad0" style="margin-top:14px"><div class="frow"><span>日期</span><span>2026-12-10</span></div><div class="frow"><span>說明</span><span>午餐</span></div><div class="frow"><span>帳戶</span><span>A銀信用卡 ›</span></div></div>
+    </div><div class="sheet-foot"><span class="btn">取消</span><span class="btn pri">儲存</span></div></div></div>`;
+}
+
+/* ---------- 5 匯入 Moneybook ---------- */
+function f5() {
+  const C = D.cats, cnt = k => sum(C.filter(c => c.k === k).map(c => c.n)), gn = id => G.find(g => g.id === id).n, names = k => C.filter(c => c.k === k).map(c => esc(c.mb)).join('、');
+  return `<div class="scr" style="padding-bottom:20px"><div class="topbar"><span class="back">‹ 記帳</span><span class="tb-t">匯入 Moneybook</span><span class="tb-r"></span></div>
+    <div class="card"><div style="font-size:14px;font-weight:700">Moneybook_明細_20261208.csv</div><div class="mut" style="font-size:12px;margin-top:2px">2026/01/01 – 12/07 · 共 ${D.rows} 筆</div></div>
+    <div class="card banner"><div class="bc"><div class="k">支出</div><div class="v">${cnt('exp')} 筆</div></div><div class="bc"><div class="k">收入</div><div class="v">${cnt('inc')} 筆</div></div><div class="bc"><div class="k">不計入</div><div class="v">${cnt('x') + D.flagged} 筆</div></div></div>
+    <div class="card pad0"><div class="list-h"><span>Moneybook 分類 → Dives 細項</span><span>點一列可改</span></div>
+      ${C.filter(c => c.k === 'exp').map(c => `<div class="map-row" style="--gc:var(--g-${c.g})"><div class="map-l"><b>${esc(c.mb)}</b><small>${c.n} 筆 · ${wan(c.t)}</small></div><span class="map-arrow">→</span><span class="imp-sel">${gn(c.g)} › ${c.s} ▾</span></div>`).join('')}</div>
+    <div class="card pad0"><div class="map-row"><div class="map-l"><b>收入</b><small>${cnt('inc')} 筆</small></div><span class="map-t">${names('inc')}</span></div>
+      <div class="map-row"><div class="map-l"><b>不計入</b><small>${cnt('x') + D.flagged} 筆</small></div><span class="map-t">${names('x')}，以及你在 Moneybook 已排除的 ${D.flagged} 筆</span></div></div>
+    <div class="hint" style="margin-top:0">完全照 Moneybook 的分類來分，不看說明文字、也不猜。對應改了之後，會套用到所有沒有手動改過的紀錄。</div>
+  </div><div class="sheet-foot" style="background:var(--bg)"><span class="btn">取消</span><span class="btn pri">匯入</span></div>${tabbar('ledger')}`;
+}
+
+/* ---------- 淨資產變化（專案 B） ---------- */
+const S6 = { m: '2026-11' };
+const NWR = MS.map((m, i) => { const inc = INC(m), exp = M[m].t; return { m, inc, exp, inv: INV[i], debt: DEBT[i], gap: GAP[i], net: inc - exp + INV[i] + DEBT[i] + GAP[i] }; });
+function nwChart(sel) {
+  const W = 319, H = 200, T = 12, B = 20, L = 34, ph = H - T - B, slot = (W - L) / 12, bw = 15;
+  const st = NWR.map(r => ({ r, pos: [['debt', r.debt], ['inc', r.inc], ['inv', Math.max(r.inv, 0)], ['gap', Math.max(r.gap, 0)]].filter(x => x[1] > 0), neg: [['exp', r.exp], ['inv', Math.max(-r.inv, 0)], ['gap', Math.max(-r.gap, 0)]].filter(x => x[1] > 0) }));
+  const up = Math.max(...st.map(s => sum(s.pos.map(x => x[1])))) * 1.05, dn = Math.max(...st.map(s => sum(s.neg.map(x => x[1])))) * 1.05, span = up + dn;
+  const Y = v => T + (up - v) / span * ph;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="每月淨資產變化">`;
+  for (let v = -Math.floor(dn / 100000) * 100000; v <= up; v += 100000) s += `<line class="${v ? 'grid' : 'zero'}" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v ? sg(v / 10000) + '萬' : '0'}</text>`;
+  const pts = [];
+  st.forEach((z, i) => {
+    const x = L + i * slot + (slot - bw) / 2; let y = Y(0); s += `<g opacity="${z.r.m === sel ? 1 : .36}">`;
+    z.pos.forEach(([k, v], j) => { const h = v / span * ph; y -= h; const hh = Math.max(h - (j ? 2 : 0), 1); s += j === z.pos.length - 1 ? `<path d="${barPath(x, y, bw, hh, 4, 'top')}" style="fill:var(--c-${k})"/>` : `<rect x="${x}" y="${y}" width="${bw}" height="${hh}" style="fill:var(--c-${k})"/>`; });
+    y = Y(0);
+    z.neg.forEach(([k, v], j) => { const h = v / span * ph, yy = y + (j ? 2 : 0), hh = Math.max(h - (j ? 2 : 0), 1); s += j === z.neg.length - 1 ? `<path d="${barPath(x, yy, bw, hh, 4, 'bottom')}" style="fill:var(--c-${k})"/>` : `<rect x="${x}" y="${yy}" width="${bw}" height="${hh}" style="fill:var(--c-${k})"/>`; y += h; });
+    s += `</g><text class="xl ${z.r.m === sel ? 'on' : ''}" x="${x + bw / 2}" y="${H - 5}">${i + 1}</text>`; pts.push([x + bw / 2, Y(z.r.net)]);
+  });
+  s += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" style="stroke:var(--text)" stroke-width="1.5" opacity=".5"/>` + pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.4" style="fill:var(--text);stroke:var(--card)" stroke-width="2" opacity="${NWR[i].m === sel ? 1 : .6}"/>`).join('');
+  NWR.forEach((r, i) => s += `<rect class="hit" data-act="nw" data-m="${r.m}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"><title>${mL(r.m)}　淨變化 ${sg(r.net)}\n收入 ${sg(r.inc)}\n支出 ${sg(-r.exp)}\n投資損益 ${sg(r.inv)}\n債務還本 ${sg(r.debt)}</title></rect>`);
+  return s + '</svg>';
+}
+function f6() {
+  const i = MS.indexOf(S6.m), r = NWR[i], start = NW0 + sum(NWR.slice(0, i).map(x => x.net)), ytd = NWR.slice(0, i + 1);
+  const rows = [['inc', '收入', '薪資、獎金、利息', r.inc], ['exp', '支出', '記帳四大類合計', -r.exp], ['inv', '投資損益', '股票、股息、期貨', r.inv], ['debt', '債務還本', '負債減少的部分', r.debt], ['gap', '差額', '沒記到的收支、匯率', r.gap]];
+  const mx = Math.max(...rows.map(x => Math.abs(x[3])), 1);
+  return `<div class="scr" style="padding-bottom:24px"><div class="topbar"><span class="back">‹ 資產</span><span class="tb-t">淨資產變化</span><span class="tb-r"></span></div>
+    <div class="seg seg-wide"><span class="seg-btn active" style="text-align:center">每月</span><span class="seg-btn" style="text-align:center">每年</span></div>
+    <div class="nw-hero"><div><div class="nw-cap">2026年${mL(r.m)} 淨資產變化</div><div class="nw-num" style="color:${pc(r.net)}">${sg(r.net)}</div><div class="nw-day"><span class="mut">期初 ${f(start)} → 期末 ${f(start + r.net)}</span></div></div></div>
+    <div class="card"><div class="card-h"><span class="card-t">每月變化</span><span class="mut" style="font-size:12px">點月份看組成</span></div>${nwChart(r.m)}
+      <div class="chart-legend"><span class="lg"><i style="background:var(--c-inc)"></i>收入</span><span class="lg"><i style="background:var(--c-inv)"></i>投資損益</span><span class="lg"><i style="background:var(--c-debt)"></i>債務還本</span><span class="lg"><i style="background:var(--c-exp)"></i>支出</span><span class="lg"><i style="background:var(--c-gap)"></i>差額</span><span class="lg dot"><i></i>淨變化</span></div></div>
+    <div class="card pad0"><div class="list-h"><span>${mL(r.m)}是怎麼變的</span><span>TWD</span></div>
+      ${rows.map(([k, n, d, v]) => `<div class="br-row"><div class="br-top"><i style="background:var(--c-${k})"></i><span>${n}</span><small>${d}</small><b>${sg(v)}</b></div><div class="br-track"><span style="background:var(--c-${k});${v >= 0 ? 'left' : 'right'}:50%;width:${(Math.abs(v) / mx * 50).toFixed(1)}%"></span></div></div>`).join('')}
+      <div class="br-sum"><span>＝ 淨資產變化</span><span style="color:${pc(r.net)}">${sg(r.net)}</span></div></div>
+    <div class="card banner"><div class="bc"><div class="k">今年收入</div><div class="v">${wan(sum(ytd.map(x => x.inc)))}</div></div><div class="bc"><div class="k">今年支出</div><div class="v">${wan(sum(ytd.map(x => x.exp)))}</div></div><div class="bc"><div class="k">投資損益</div><div class="v" style="color:${pc(sum(ytd.map(x => x.inv)))}">${wan(sum(ytd.map(x => x.inv)))}</div></div><div class="bc"><div class="k">淨資產</div><div class="v" style="color:${pc(sum(ytd.map(x => x.net)))}">${wan(sum(ytd.map(x => x.net)))}</div></div></div>
+    <div class="hint">還貸款時現金少了、負債也少了，淨資產不變，所以把「本金」加回來；利息才是真的花掉。「差額」越小，代表紀錄越完整。</div>
+  </div>${tabbar('assets')}`;
+}
+
+/* ---------- 年度收支比較 ---------- */
+const SY = { y: 2026, mode: 'same' };
+// 2023–2025：示意數字（全年）。你的 Moneybook 明細目前只有 2026 年
+const PAST = {
+  2023: { inc: { 薪資: 1020000, 獎金: 150000, 其他: 6000 }, g: { fixed: 398000, daily: 236000, quality: 92000, special: 318000 } },
+  2024: { inc: { 薪資: 1085000, 獎金: 168000, 其他: 9000 }, g: { fixed: 452000, daily: 251000, quality: 118000, special: 402000 } },
+  2025: { inc: { 薪資: 1150000, 獎金: 205000, 其他: 11000 }, g: { fixed: 548000, daily: 243000, quality: 131000, special: 455000 } },
+};
+const YEARS = [2023, 2024, 2025, 2026], NFULL = FULL.length;
+const scale = (o, k) => Object.fromEntries(Object.entries(o).map(([a, v]) => [a, v * k]));
+function realYear(ms) {
+  const inc = { 薪資: 0, 獎金: 0, 其他: 0 }, g = { fixed: 0, daily: 0, quality: 0, special: 0 };
+  ms.forEach(m => { Object.entries(D.income[m] || {}).forEach(([k, v]) => inc[k in inc ? k : '其他'] += v); ALL.forEach(id => g[id] += M[m].g[id]); });
+  return { inc, g };
+}
+// same：每年只算 1–11 月（和今年同期比）；full：全年，今年用 1–11 月的步調推估成 12 個月
+function yearRow(y, mode) {
+  let d, act = null;
+  if (y === 2026) { const ytd = realYear(FULL); d = mode === 'same' ? ytd : { inc: scale(ytd.inc, 12 / NFULL), g: scale(ytd.g, 12 / NFULL) }; if (mode === 'full') act = realYear(MS); }
+  else d = mode === 'same' ? { inc: scale(PAST[y].inc, NFULL / 12), g: scale(PAST[y].g, NFULL / 12) } : PAST[y];
+  const T = o => sum(Object.values(o));
+  return { y, ...d, incT: T(d.inc), expT: T(d.g), incA: act ? T(act.inc) : T(d.inc), expA: act ? T(act.g) : T(d.g), est: !!act };
+}
+function yearChart(rows, sel) {
+  const W = 319, H = 196, T = 18, B = 22, L = 36, ph = H - T - B, slot = (W - L) / rows.length, bw = 22, gap = 2;
+  const mx = Math.max(...rows.flatMap(r => [r.incT, r.expT])), step = [200000, 500000, 1000000].find(z => mx / z <= 4.6) || 2000000, max = mx * 1.08;
+  const Y = v => T + ph - v / max * ph, y0 = Y(0);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="各年度收入與支出">`;
+  for (let v = 0; v <= max; v += step) s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v ? wan(v) : '0'}</text>`;
+  rows.forEach((r, i) => {
+    const on = r.y === sel, x0 = L + i * slot + (slot - bw * 2 - gap) / 2;
+    s += `<g opacity="${on ? 1 : .4}">`;
+    [['inc', r.incT, r.incA], ['exp', r.expT, r.expA]].forEach(([k, v, a], j) => {
+      const x = x0 + j * (bw + gap), c = `style="fill:var(--c-${k})"`;
+      if (a < v) s += `<rect x="${x}" y="${Y(a)}" width="${bw}" height="${y0 - Y(a)}" ${c}/><path d="${barPath(x, Y(v), bw, Y(a) - Y(v) - 2, 4, 'top')}" ${c} opacity=".35"/>`;   // 淺色＝推估的部分
+      else s += `<path d="${barPath(x, Y(v), bw, y0 - Y(v), 4, 'top')}" ${c}/>`;
+      if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${Math.round(v / 10000)}</text>`;
+    });
+    s += `</g><text class="xl ${on ? 'on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${r.y}${r.est ? ' 推估' : ''}</text>`;
+    s += `<rect class="hit" data-act="yr" data-y="${r.y}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"><title>${r.y}${r.est ? '（推估全年）' : ''}\n收入 ${wan(r.incT)}\n支出 ${wan(r.expT)}\n結餘 ${sg(r.incT - r.expT)}</title></rect>`;
+  });
+  return s + '</svg>';
+}
+function fYear() {
+  const mode = SY.mode, rows = YEARS.map(y => yearRow(y, mode)), r = rows.find(x => x.y === SY.y), q = rows.find(x => x.y === SY.y - 1);
+  const bal = x => x.incT - x.expT, rate = x => bal(x) / x.incT * 100, arrow = d => d > 0 ? '▲' : d < 0 ? '▼' : '';
+  const pctc = (a, b) => `<span style="color:${pc(a - b)}">${arrow(a - b)} ${Math.abs((a - b) / b * 100).toFixed(1)}%</span>`;
+  const absc = (d, unit) => `<span style="color:${pc(d)}">${arrow(d)} ${unit ? Math.abs(d).toFixed(1) + unit : wan(Math.abs(d))}</span>`;
+  const tile = (k, v, dl, col) => `<div class="bc"><div class="k">${k}</div><div class="v" ${col ? `style="color:${col}"` : ''}>${v}</div><div class="k" style="margin-top:3px;font-weight:600">${q ? dl() : '—'}</div></div>`;
+  const c = v => (v / 10000).toFixed(1);
+  const line = (cls, label, get, kind) => `<div class="yt-row ${cls}"><span>${label}</span>${rows.map(x => `<span class="${x.y === r.y ? 'on' : ''}" ${kind === 'bal' && x.y === r.y ? `style="color:${pc(get(x))}"` : ''}>${kind === 'bal' && get(x) < 0 ? '−' : ''}${c(Math.abs(get(x)))}</span>`).join('')}<span>${q ? (kind === 'bal' ? absc(get(r) - get(q)) : pctc(get(r), get(q))) : '—'}</span></div>`;
+  const span = mode === 'same' ? `1–${NFULL} 月` : '全年';
+  return `<div class="scr" style="padding-bottom:24px"><div class="topbar"><span class="back">‹ 記帳</span><span class="tb-t">年度收支比較</span><span class="tb-r"></span></div>
+    <div class="seg seg-wide"><button class="seg-btn ${mode === 'same' ? 'active' : ''}" data-act="ymode" data-v="same">同期（1–${NFULL}月）</button><button class="seg-btn ${mode === 'full' ? 'active' : ''}" data-act="ymode" data-v="full">全年</button></div>
+    <div class="card"><div class="card-h"><span class="card-t">每年收入 vs 支出</span><span class="mut" style="font-size:12px">${span} · 單位：萬</span></div>${yearChart(rows, r.y)}
+      <div class="chart-legend"><span class="lg"><i style="background:var(--c-inc)"></i>收入</span><span class="lg"><i style="background:var(--c-exp)"></i>支出</span>${mode === 'full' ? '<span class="lg est"><i style="background:var(--text)"></i>淺色＝今年推估的部分</span>' : ''}</div></div>
+    <div class="day-h" style="padding-top:2px"><span>${r.y} 年${r.est ? '（推估全年）' : `（${span}）`}</span><span>${q ? '和 ' + q.y + ' 年比' : '沒有前一年可比'}</span></div>
+    <div class="card banner">${tile('收入', wan(r.incT), () => pctc(r.incT, q.incT))}${tile('支出', wan(r.expT), () => pctc(r.expT, q.expT))}${tile('結餘', (bal(r) < 0 ? '−' : '+') + wan(Math.abs(bal(r))), () => absc(bal(r) - bal(q)), pc(bal(r)))}${tile('儲蓄率', rate(r).toFixed(0) + '%', () => absc(rate(r) - rate(q), '點'))}</div>
+    <div class="card pad0 yt" style="--n:${rows.length}"><div class="yt-row h"><span>單位：萬</span>${rows.map(x => `<span class="${x.y === r.y ? 'on' : ''}">${x.y}</span>`).join('')}<span>年增</span></div>
+      ${line('b', '收入', x => x.incT)}${['薪資', '獎金', '其他'].map(k => line('sub', k, x => x.inc[k])).join('')}
+      ${line('b', '支出', x => x.expT)}${G.map(g => line('', `<i style="background:var(--g-${g.id})"></i>${g.n}`, x => x.g[g.id])).join('')}
+      ${line('b', '結餘', bal, 'bal')}</div>
+    <div class="hint">2023–2025 是示意數字（你的 Moneybook 明細目前只有 2026 年）。今年還沒過完：「同期」每年只比 1–${NFULL} 月；「全年」把今年照 1–${NFULL} 月的步調推估成 12 個月。</div>
+  </div>${tabbar('ledger')}`;
+}
+
+/* ---------- 投資分頁（歷史入口）、交易紀錄 ---------- */
+function f7() {
+  const mk = (c, n, s, sub, v, d) => `<div class="mcard" style="--gc:var(--${c})"><div class="g-mid"><span class="g-name">${n}<small>${s}</small></span><span class="g-sub">${sub}</span></div><div class="g-right"><span class="g-amt" style="color:var(--gc)">${v}</span><span class="g-dl" style="color:var(--gain)">▲ ${d}</span></div></div>`;
+  return `<div class="scr"><div class="nw-hero"><div style="min-width:0;flex:1"><div class="nw-cap">總倉位 (TWD) ${ICON.eye}</div><div class="nw-num">9,502,799</div><div class="nw-day" style="color:var(--gain)">▲ 41,473 (0.44%)</div></div>
+    <div class="nw-btns"><span class="hist-pill callout">${ICON.hist}歷史</span>${bell}</div></div>
+    ${mk('us', '美股', '4 檔 · 53%', 'Tesla、Alphabet、NVIDIA、Apple', '5,049,448', '14,504 (0.29%)')}${mk('tw', '台股', '3 檔 · 34%', '元大台灣50、台積電、聯發科', '3,232,500', '19,000 (0.59%)')}${mk('cr', '加密貨幣', '2 檔 · 13%', 'Bitcoin、Ethereum', '1,220,851', '7,969 (0.66%)')}
+  </div><span class="fab">＋</span>${tabbar('portfolio')}`;
+}
+function f8() {
+  const row = (t, c, s, n, sub, a, col) => `<div class="tx-row"><span class="tx-type ${c}">${t}</span><div class="tx-main"><div class="tx-sym">${s} <span class="mut" style="font-size:12px">${n}</span></div><div class="tx-sub">${sub}</div></div><div class="tx-amt" ${col ? 'style="color:var(--gain)"' : ''}>${a}</div></div>`;
+  return `<div class="scr"><div class="topbar"><span class="back">‹ 投資</span><span class="tb-t">交易紀錄</span><span class="tb-r"></span></div>
+    <div class="tx-bar"><div class="search">搜尋代碼或名稱</div><span class="tx-funnel">${ICON.funnel}</span></div>
+    <div class="card banner"><div class="bc"><div class="k">總投入</div><div class="v">NT$ 716.4萬</div></div><div class="bc"><div class="k">總獲利</div><div class="v" style="color:var(--gain)">+NT$ 0</div></div><div class="bc"><div class="k">股息</div><div class="v" style="color:var(--gain)">+NT$ 1.5萬</div></div></div>
+    <div class="card pad0">${row('股息', 'evt', '2330', '台積電', '現金股利 · 2026-10-08', '+NT$ 3,500', 1)}${row('股息', 'evt', '0050', '元大台灣50', '現金股利 · 2026-08-10', '+NT$ 6,000', 1)}${row('Buy', 'buy', 'ETH', 'Ethereum', '3 @ 2,500.00 · 2026-08-03', 'NT$ 24.8萬')}${row('股息', 'evt', '2454', '聯發科', '現金股利 · 2026-07-31', '+NT$ 2,450', 1)}${row('Buy', 'buy', 'BTC', 'Bitcoin', '0.5 @ 55,000.00 · 2026-07-19', 'NT$ 90.8萬')}${row('Buy', 'buy', 'AAPL', 'Apple', '50 股 @ 180.00 · 2026-07-09', 'NT$ 29.7萬')}${row('Buy', 'buy', '2454', '聯發科', '100 股 @ 1,100.00 · 2026-06-29', 'NT$ 11萬')}${row('Buy', 'buy', 'NVDA', 'NVIDIA', '170 股 @ 120.00 · 2026-06-14', 'NT$ 67.4萬')}</div>
+  </div>${tabbar('portfolio')}`;
+}
+
+const SHOTS = [
+  ['記帳・總覽', '取代原本的「歷史」分頁。點長條切換月份；「金額／比例」切換看走勢或占比；大類卡片點一下展開細項。', f1],
+  ['大類內頁', '從總覽點進某一大類：這一類 12 個月的走勢、各細項占比與近 6 月平均、當月明細。', () => f2('special', '2026-11')],
+  ['明細', '依日期列出每一筆，可搜尋、依大類篩選。點一筆可以改它的細項；手動改過的不會被之後的匯入蓋掉。', f3],
+  ['新增紀錄', '右下 ＋：手動記一筆支出或收入，先選四大類、再選細項。', f4],
+  ['匯入 Moneybook', '完全照 Moneybook 的分類對應到細項，不看說明文字、不猜。對應表可以改；轉帳、繳卡費、代墊等不計入。', f5],
+  ['年度收支比較', '從總覽的「收入／結餘／儲蓄率」那一列點進來。每年的收入、支出並排，點年份看年增率；下表列出收入來源和四大類每年的金額。（2023–2025 為示意）', fYear],
+  ['淨資產變化', '收入 − 支出 ＋ 投資損益 ＋ 債務還本，對不上的列為「差額」。放在資產分頁裡。（投資損益、還本、差額為示意）', f6],
+  ['投資分頁：歷史入口', '「歷史」從底部分頁移到這裡，鈴鐺左邊多一顆「歷史」按鈕（紫框只是標示位置）。', f7],
+  ['交易紀錄', '原本的歷史頁內容不變，從投資分頁滑入，左上角返回；底部仍停在「投資」。', f8],
+];
+const board = document.getElementById('board');
+board.innerHTML = SHOTS.map(([t, d], i) => `<section class="shot"><div class="cap"><b>${i + 1}</b><div><div class="cap-t">${t}</div><div class="cap-d">${d}</div></div></div><div class="phone" id="p${i + 1}"></div></section>`).join('');
+const draw = i => { const el = document.getElementById('p' + i), sc = el.querySelector('.scr'), y = sc ? sc.scrollTop : 0; el.innerHTML = SHOTS[i - 1][2](); const n = el.querySelector('.scr'); if (n) n.scrollTop = y; };
+SHOTS.forEach((_, i) => draw(i + 1));
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]'); if (!a) return; const d = a.dataset;
+  if (d.act === 'pick') { S1.m = d.m; draw(1); }
+  else if (d.act === 'mon') { const i = MS.indexOf(S1.m) + +d.d; if (MS[i]) { S1.m = MS[i]; draw(1); } }
+  else if (d.act === 'mode') { S1.mode = d.v; draw(1); }
+  else if (d.act === 'open') { S1.open = S1.open === d.g ? '' : d.g; draw(1); }
+  else if (d.act === 'flt') { S3.g = d.g; draw(3); }
+  else if (d.act === 'nw') { S6.m = d.m; draw(7); }
+  else if (d.act === 'yr') { SY.y = +d.y; draw(6); }
+  else if (d.act === 'ymode') { SY.mode = d.v; draw(6); }
+});
+document.getElementById('theme').addEventListener('click', e => { const r = document.documentElement, dk = r.dataset.theme !== 'dark'; r.dataset.theme = dk ? 'dark' : 'light'; e.target.textContent = dk ? '切換淺色' : '切換深色'; });
+</script>
+</body>
+</html>
