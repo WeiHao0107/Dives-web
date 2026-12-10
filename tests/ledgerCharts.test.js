@@ -15,11 +15,11 @@ function ledgerView(t, state, dividends = []) {
   vm.createContext(ctx);
   for (const file of ['ui.js', 'views.js', 'views-ledger.js'])
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../js', file), 'utf8'), ctx);
-  const full = { scrollTop: 0 }, chart = { innerHTML: '', clientHeight: 260 };
+  const full = { scrollTop: 0 }, chart = { innerHTML: '', clientHeight: 260 }, mchart = { innerHTML: '', clientHeight: 300 };
   const res = { scrollTop: 0, querySelector: () => null };
   const root = {
     innerHTML: '', actions: [], addEventListener() {},
-    querySelector(s) { return s === '.page-full' ? full : s === '#ly-chart' && this.innerHTML.includes('id="ly-chart"') ? chart : s === '#lg-res' && this.innerHTML.includes('id="lg-res"') ? res : null; },
+    querySelector(s) { return s === '.page-full' ? full : s === '#ly-chart' && this.innerHTML.includes('id="ly-chart"') ? chart : s === '#lg-mchart' && this.innerHTML.includes('id="lg-mchart"') ? mchart : s === '#lg-res' && this.innerHTML.includes('id="lg-res"') ? res : null; },
     querySelectorAll(s) {
       if (s !== '[data-act]') return [];
       return this.actions = [...this.innerHTML.matchAll(/<(?:button|div)\b[^>]*data-act="[^"]+"[^>]*>/g)].map(([tag]) => ({
@@ -33,7 +33,7 @@ function ledgerView(t, state, dividends = []) {
     assert.ok(action, `找不到動作 ${act} ${key || ''}=${value || ''}`);
     action.onclick();
   };
-  return { root, chart, click, app: ctx.App };
+  return { root, chart, mchart, click, app: ctx.App };
 }
 
 function yearlyState() {
@@ -103,36 +103,77 @@ test('記帳導覽：首頁圖表可開啟年度頁，明細只列該年並可�
   assert.ok(root.innerHTML.indexOf('去年度薪資') < root.innerHTML.indexOf('去年度飲食'));
 });
 
-test('年度總覽：收入來源含比較年才有的類型，黑線說明只出現一次', t => {
-  const state = yearlyState();
-  state.tx.push({ id: 'bonus', d: '2025-06-05', a: 50000, k: 'inc', s: '獎金', n: '去年獎金' });
-  const { root, click } = ledgerView(t, state, [{ symbol: '2330', date: '2026-11-30', amount: 30000 }]);
+const cardOf = (html, cls) => html.split(`class="card ${cls}`)[1].split('<div class="card ')[0];
+const mtotal = html => html.match(/合計 <span class="pv">([^<]+)</)[1];
+
+test('年度總覽：不出現任何和前一年的比較', t => {
+  const { root, click } = ledgerView(t, yearlyState());
   click('year', 'year', '2026');
-  const income = root.innerHTML.split('class="card lg-where lg-income"')[1].split('class="card lg-where"')[0];
-  assert.match(income, /收入來源/);
-  assert.match(income, /<div class="lg-where-row"/);
-  assert.doesNotMatch(income, /<button|data-act=/);
-  assert.match(income, /<b>獎金<\/b><span class="pv">0<\/span><small>.*▼ 100\.0%/);
-  assert.match(income, /<b>股息<\/b><span class="pv">3\.0萬<\/span>/);
-  assert.match(income, /--gc:var\(--c-inc\)/);
-  assert.match(income, /黑線＝去年同期/);
-  assert.equal((root.innerHTML.match(/黑線＝/g) || []).length, 1);
-  click('home'); click('year', 'year', '2025');
-  assert.match(root.innerHTML, /黑線＝前一年/);
-  click('home'); click('year', 'year', '2024');
-  assert.doesNotMatch(root.innerHTML, /黑線＝|<em style="left:/);
+  assert.doesNotMatch(root.innerHTML, /▲|▼|黑線|lg-where|lg-tile-yoy|比 2025/);
 });
 
-test('年度總覽：收入無黑線時說明放在支出卡，零支出保留比較線', t => {
+test('年度總覽：收入長條把占比不到 2% 的類型併成「其他」，股息照列', t => {
   const state = yearlyState();
-  state.tx = state.tx.filter(x => x.k === 'exp' && x.id !== 'exp26');
-  const { root, click } = ledgerView(t, state);
+  state.tx.push({ id: 'int', d: '2026-06-05', a: 2000, k: 'inc', s: '利息', n: '利息' });
+  state.tx.push({ id: 'bonus', d: '2026-06-06', a: 50000, k: 'inc', s: '獎金', n: '獎金' });
+  const { root, click } = ledgerView(t, state, [{ symbol: '2330', date: '2026-11-30', amount: 30000 }]);
   click('year', 'year', '2026');
-  const [income, expense] = root.innerHTML.split('class="card lg-where lg-income"')[1].split('class="card lg-where"');
-  assert.doesNotMatch(income, /黑線＝/);
-  assert.match(expense, /黑線＝去年同期/);
-  assert.match(expense, /▼ 100\.0%/);
-  assert.match(expense, /width:0%.*<em style="left:100%/);
+  const inc = cardOf(root.innerHTML, 'lg-incbar');
+  assert.match(inc, /薪資 <span class="pv">30\.0萬<\/span> 79%/);
+  assert.match(inc, /獎金 <span class="pv">5\.0萬<\/span>/);
+  assert.match(inc, /股息 <span class="pv">3\.0萬<\/span>/);
+  assert.match(inc, /其他 <span class="pv">0\.2萬<\/span>/);
+  assert.doesNotMatch(inc, /利息/);
+  assert.ok(inc.indexOf('其他') > inc.indexOf('股息'));
+  assert.equal((inc.match(/<span style="flex:/g) || []).length, 4);
+});
+
+test('年度總覽：支出圓餅四列連到大類內頁，每月支出可複選且至少留一顆', t => {
+  const { root, click, mchart } = ledgerView(t, yearlyState());
+  click('year', 'year', '2026');
+  const pie = cardOf(root.innerHTML, 'lg-pie');
+  assert.equal((pie.match(/<circle/g) || []).length, 1);
+  assert.deepEqual([...pie.matchAll(/data-act="grp" data-g="(\w+)"/g)].map(x => x[1]), ['fixed', 'daily', 'quality', 'special']);
+  assert.match(pie, /<b>日常生活<\/b><small>100%<\/small><span class="pv">3\.0萬<\/span>/);
+  assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="(\w+)"/g)].map(x => x[1]), ['fixed', 'daily', 'quality', 'special']);
+  assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 4);
+  assert.equal(mtotal(root.innerHTML), '3.0萬');
+  assert.match(mchart.innerHTML, /viewBox="0 0 319 300"/);
+  assert.doesNotMatch(mchart.innerHTML, /opacity="0\.36"|foreignObject/);
+  click('mcat', 'g', 'daily');
+  assert.equal(mtotal(root.innerHTML), '0');
+  assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 3);
+  click('mcat', 'g', 'fixed'); click('mcat', 'g', 'quality');
+  assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 1);
+  click('mcat', 'g', 'special');
+  assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 1);
+  click('mcat', 'g', 'daily');
+  assert.equal(mtotal(root.innerHTML), '3.0萬');
+});
+
+test('年度總覽：點每月支出的月份進明細並只列該月，月份鈕可恢復全年', t => {
+  const state = yearlyState();
+  state.tx.push({ id: 'mar', d: '2026-03-03', a: 5000, k: 'exp', g: 'fixed', s: '房租', n: '三月房租' });
+  const { root, click, mchart, app } = ledgerView(t, state);
+  click('year', 'year', '2026');
+  assert.match(mchart.innerHTML, /class="hit" data-ym="2026-05"/);
+  clickOn(mchart, 'data-ym', '2026-12');
+  assert.doesNotMatch(root.innerHTML, /id="lg-res"/);
+  clickOn(mchart, 'data-ym', '2026-03');
+  assert.match(root.innerHTML, /id="lg-res"/);
+  assert.match(root.innerHTML, /data-act="month">3月 ▾<\/button>/);
+  assert.match(root.innerHTML, /class="chip active" data-act="month"/);
+  assert.match(root.innerHTML, /三月房租/);
+  assert.doesNotMatch(root.innerHTML, /今年飲食|今年薪資/);
+  assert.match(root.innerHTML, /全部 1/);
+  let opts;
+  app.Views.openChooser = (title, o, cur, cb) => { opts = { title, o, cur }; cb(''); };
+  click('month');
+  assert.deepEqual([...opts.o.map(x => x.label)], ['全年', '12月', '5月', '3月']);
+  assert.equal(opts.cur, '03');
+  assert.match(root.innerHTML, /data-act="month">全年 ▾<\/button>/);
+  assert.match(root.innerHTML, /今年飲食/);
+  assert.match(root.innerHTML, /全部 5/);
 });
 
 test('記帳導覽：大類與細項內頁顯示精確金額，返回年度總覽', t => {
@@ -142,14 +183,14 @@ test('記帳導覽：大類與細項內頁顯示精確金額，返回年度總�
   assert.match(root.innerHTML, /class="nw-num"><span class="pv">20,000<\/span>/);
   click('back');
   assert.match(root.innerHTML, /class="tb-t">2025 年</);
-  assert.match(root.innerHTML, /收入來源/);
+  assert.match(root.innerHTML, /lg-pie/);
   assert.doesNotMatch(root.innerHTML, /id="ly-chart"/);
   click('grp', 'g', 'daily'); click('sub', 's', '飲食');
   assert.match(root.innerHTML, /data-act="back">‹ 2025 年<\/button>/);
   assert.match(root.innerHTML, /class="nw-num"><span class="pv">20,000<\/span>/);
   click('back');
   assert.match(root.innerHTML, /class="tb-t">2025 年</);
-  assert.match(root.innerHTML, /收入來源/);
+  assert.match(root.innerHTML, /lg-pie/);
 });
 
 test('記帳首頁：沒有完整月份的年份仍列入表格並可開啟明細', t => {
@@ -165,7 +206,7 @@ test('記帳首頁：沒有完整月份的年份仍列入表格並可開啟明�
   click('year', 'year', '2026');
   assert.match(root.innerHTML, /class="tb-r">資料不完整</);
   assert.match(root.innerHTML, /這一年的資料不滿一個完整的月份/);
-  assert.doesNotMatch(root.innerHTML, /lg-tiles|lg-where|id="ly-chart"/);
+  assert.doesNotMatch(root.innerHTML, /lg-tiles|lg-pie|lg-months|id="ly-chart"/);
   click('tab', 'v', 'list');
   assert.match(root.innerHTML, /未完月紀錄/);
   assert.doesNotMatch(root.innerHTML, /舊紀錄/);
@@ -240,7 +281,31 @@ test('年度畫面：缺月份時股息仍取到最後完整月份，往年維�
   assert.deepEqual(tileAmounts(root.innerHTML), ['13.0萬', '0.0萬', '13.0萬']);
   click('year', 'year', '2026');
   assert.deepEqual(tileAmounts(root.innerHTML), ['8.0萬', '0.0萬', '8.0萬']);
-  assert.doesNotMatch(root.innerHTML, /黑線＝/);
+  assert.doesNotMatch(root.innerHTML, /黑線/);
+});
+
+test('donutSvg：兩段 3:1 弧長比 3:1，全 0 只畫底圈，單段弧長等於整圈', () => {
+  const arc = svg => [...svg.matchAll(/stroke-dasharray="([\d.]+) ([\d.]+)"/g)].map(x => +x[1]);
+  const two = App.Charts.donutSvg([{ value: 3, color: 'var(--g-fixed)' }, { value: 1, color: 'var(--g-daily)' }, { value: 0, color: 'var(--g-quality)' }]);
+  const [a, b] = arc(two);
+  assert.equal(arc(two).length, 2);
+  assert.ok(Math.abs((a + 2) / (b + 2) - 3) < 0.01);
+  assert.doesNotMatch(two, /foreignObject/);
+  const none = App.Charts.donutSvg([{ value: 0, color: 'red' }]);
+  assert.equal(arc(none).length, 0);
+  assert.match(none, /var\(--soft\)/);
+  const one = App.Charts.donutSvg([{ value: 5, color: 'red' }], { size: 104, width: 16 });
+  assert.ok(Math.abs(arc(one)[0] - 2 * Math.PI * 44) < 0.05);
+});
+
+test('stackedMonths：allOn 不淡化、height 控制 viewBox', () => {
+  const c = fakeContainer();
+  const months = [{ ym: '2026-01', label: '1', values: [100] }, { ym: '2026-02', label: '2', values: [50] }];
+  App.Charts.stackedMonths(c, { months, colors: ['var(--g-fixed)'], selected: '2026-01' });
+  assert.match(c.innerHTML, /opacity="0\.36"/);
+  App.Charts.stackedMonths(c, { months, colors: ['var(--g-fixed)'], allOn: true, height: 220 });
+  assert.doesNotMatch(c.innerHTML, /opacity="0\.36"|class="xl on"/);
+  assert.match(c.innerHTML, /viewBox="0 0 319 220"/);
 });
 
 test('stackSegments：由下往上堆、段間留 2px、0 值不佔高度', () => {

@@ -25,13 +25,13 @@ App.ViewsLedger = (function () {
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
   const PAGE = 300;   // 明細一次畫這麼多列，「顯示更多」每次再加這麼多，免得一次塞幾千個節點
   const lv = { tab: 'overview', year: null, sort: 'date', page: null, onlyPending: false,
-    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE };
+    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE, month: null, mcats: null };
 
-  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; }
+  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; lv.month = null; lv.mcats = null; }
 
   function openYear(year) {
     lv.page = { type: 'year' }; lv.year = year; lv.tab = 'overview'; lv.n = PAGE;
-    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = '';
+    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.month = null; lv.mcats = null;
   }
 
   const mdOf = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
@@ -54,8 +54,6 @@ App.ViewsLedger = (function () {
   const yPct = (v, unit) => v === null || v === undefined ? '<span class="mut">—</span>'
     : `<span style="color:${UI.pnlColor(v)}">${arrow(v) ? arrow(v) + ' ' : ''}${Math.abs(v).toFixed(1)}${unit || '%'}</span>`;
   const yAmt = d => d === null || d === undefined ? '<span class="mut">—</span>' : `<span style="color:${UI.pnlColor(d)}">${arrow(d)} <span class="pv">${wanStr(Math.abs(d))}</span></span>`;
-  // 前一年為 0 或任一邊不完整 → null
-  const chg = (a, b, bad) => bad || !b ? null : (a - b) / b * 100;
 
   const recYears = tx => [...new Set(tx.map(t => +t.d.slice(0, 4)))].sort((a, b) => a - b);
 
@@ -70,6 +68,7 @@ App.ViewsLedger = (function () {
       // months 是完整月份的個數；資料有缺口時不能拿它當曆月編號。
       const endMonth = x.partial ? Math.max(...Array.from({ length: 12 }, (_, i) => i + 1)
         .filter(month => L.monthComplete(`${x.year}-${pad2(month)}`, cov))) : 12;
+      x.endMonth = endMonth;
       [x.s, x.cmp].filter(Boolean).forEach(s => {
         const to = lastDay(s.year, endMonth);
         const div = C && C.dividendsBetween ? C.dividendsBetween(`${s.year}-01-01`, to).total : 0;
@@ -79,11 +78,8 @@ App.ViewsLedger = (function () {
     });
     const idx = ys.indexOf(sel), r = idx >= 0 ? rows[idx] : null;
     return { tx, cov, all, sel, ys, rows, cmps, table, idx, r, prev: cmps[idx] || null,
-      partial: idx >= 0 && table[idx].partial, n: r ? r.months : 0 };
+      partial: idx >= 0 && table[idx].partial, endMonth: idx >= 0 ? table[idx].endMonth : 0, n: r ? r.months : 0 };
   }
-  // 兩個年度之間年增是否可比
-  const badPair = m => !m.prev || m.r.incomplete || m.prev.incomplete;
-  const yoyLine = (m, v) => v === null || v === undefined ? '<span class="mut">—</span>' : `${yPct(v)} <span class="mut">比 ${m.ys[m.idx - 1]}</span>`;
   const yearOf = (t, y) => +t.d.slice(0, 4) === y;
 
   // 每列都可點（data-rid）開編輯面板；收入加 ＋ 與漲色，不計入灰掉、第二行放原因
@@ -104,7 +100,7 @@ App.ViewsLedger = (function () {
   const periodLabel = (x, short) => x.s.incomplete ? (short ? '不完整' : '資料不完整') : x.partial ? `1–${x.months}月` : '';
   const yearCell = x => `<span class="lg-year-cell">${x.year}<small>${periodLabel(x, true)}</small></span>`;
   const yearChange = (r, prev) => prev ? L.yoy(r, prev) : { inc: null, exp: null, bal: null };
-  const tileHtml = (label, value, yy) => `<div><div class="lg-tile-label">${label}</div><div class="lg-tile-amount"><span class="pv">${wanStr(value)}</span></div>${yy === undefined ? '' : `<div class="lg-tile-yoy">${yy}</div>`}</div>`;
+  const tileHtml = (label, value) => `<div><div class="lg-tile-label">${label}</div><div class="lg-tile-amount"><span class="pv">${wanStr(value)}</span></div></div>`;
   const homeYears = m => [...new Set([...m.ys, ...m.all])].sort((a, b) => a - b);
 
   function summaryHtml(m) {
@@ -130,13 +126,60 @@ App.ViewsLedger = (function () {
     return html + summaryHtml(m);
   }
 
-  function whereHtml(title, items, bad, note, income) {
-    const max = Math.max(1, ...items.flatMap(x => [x.value, x.cmp]));
-    const rows = items.map(x => {
-      const tag = income ? 'div' : 'button', action = income ? '' : ` data-act="grp" data-g="${x.id}"`;
-      return `<${tag} class="lg-where-row"${action} style="--gc:${x.color}"><span class="lg-where-label"><i></i><b>${esc(x.name)}</b><span class="pv">${wanStr(x.value)}</span><small>${yPct(chg(x.value, x.cmp, bad))}</small></span><span class="lg-where-track"><i style="width:${x.value / max * 100}%"></i>${!bad ? `<em style="left:${x.cmp / max * 100}%"></em>` : ''}</span></${tag}>`;
-    }).join('');
-    return `<div class="card lg-where${income ? ' lg-income' : ''}"><div class="card-h"><span class="card-t">${title}</span>${note ? `<small>${note}</small>` : ''}</div>${rows}</div>`;
+  const ALL_CATS = () => [...L.GROUPS.map(g => g.id), NONE];
+  // 每月支出的分類鈕：四大類，有未分類金額時多一顆；至少一顆被選
+  const visCats = r => ALL_CATS().filter(g => g !== NONE || (r && r.byGroup[NONE] > 0));
+  const selCats = r => {
+    const vis = visCats(r), on = vis.filter(g => (lv.mcats || ALL_CATS()).includes(g));
+    return on.length ? on : vis;
+  };
+  const INC_P = [100, 60, 35, 20];
+  const pctStr = (v, total) => { const p = total ? Math.round(v / total * 100) : 0; return (p === 0 && v > 0 ? '<1' : p) + '%'; };
+
+  // 收入：同色相由深到淺，占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」
+  function incomeItems(r) {
+    const all = [...L.INCOME_TYPES, '股息'].map(t => ({ name: t, value: r.byInc[t] || 0 })).filter(x => x.value > 0).sort((a, b) => b.value - a.value);
+    const total = all.reduce((a, x) => a + x.value, 0);
+    const big = all.filter(x => x.name !== '其他' && x.value / total >= 0.02);
+    const rest = all.filter(x => !big.includes(x)).reduce((a, x) => a + x.value, 0);
+    if (rest >= 500) big.push({ name: '其他', value: rest });
+    return { items: big, total };
+  }
+  function incomeCardHtml(r) {
+    const { items, total } = incomeItems(r);
+    if (!items.length) return '';
+    const color = i => `color-mix(in srgb, var(--c-inc) ${INC_P[Math.min(i, INC_P.length - 1)]}%, var(--card))`;
+    const bar = items.map((x, i) => `<span style="flex:${x.value};background:${color(i)}"></span>`).join('');
+    const legend = items.map((x, i) => `<span class="lg-leg"><i style="background:${color(i)}"></i>${esc(x.name)} <span class="pv">${wanStr(x.value)}</span> ${pctStr(x.value, total)}</span>`).join('');
+    return `<div class="card lg-incbar"><div class="card-h"><span class="card-t">收入</span></div><div class="lg-incbar-bar">${bar}</div><div class="lg-incbar-leg">${legend}</div></div>`;
+  }
+
+  function pieCardHtml(r) {
+    const groups = L.GROUPS.map(g => g.id);
+    if (r.byGroup[NONE] > 0) groups.push(NONE);
+    const items = groups.map(g => ({ ...groupInfo(g), value: r.byGroup[g] || 0 }));
+    const donut = App.Charts && App.Charts.donutSvg ? App.Charts.donutSvg(items.map(x => ({ value: x.value, color: x.color })), { size: 104, width: 16, gap: 2 }) : '';
+    const rows = items.map(x => `<button class="lg-pie-row" data-act="grp" data-g="${x.id}" style="--gc:${x.color}"><i></i><b>${esc(x.name)}</b><small>${pctStr(x.value, r.exp)}</small><span class="pv">${wanStr(x.value)}</span></button>`).join('');
+    return `<div class="card lg-pie"><div class="lg-donut">${donut}<div class="lg-donut-c"><small>支出</small><b><span class="pv">${wanStr(r.exp)}</span></b></div></div><div class="lg-pie-leg">${rows}</div></div>`;
+  }
+
+  // 每月支出：12 個月，只有「算進這一年」的月份有資料
+  function monthData(m) {
+    const cats = selCats(m.r);
+    let total = 0;
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const ym = `${m.sel}-${pad2(i + 1)}`, label = String(i + 1);
+      if (i + 1 > m.endMonth || !L.monthComplete(ym, m.cov)) return { ym, label, values: null };
+      const by = L.monthSummary(m.tx, ym).byGroup, values = cats.map(g => by[g] || 0);
+      total += values.reduce((a, b) => a + b, 0);
+      return { ym, label, values };
+    });
+    return { cats, months, total };
+  }
+  function monthsCardHtml(m) {
+    const { cats, total } = monthData(m);
+    const chips = visCats(m.r).map(g => { const gi = groupInfo(g); return `<button class="chip${cats.includes(g) ? ' active' : ''}" data-act="mcat" data-g="${g}" style="--gc:${gi.color}"><i class="dot"></i>${esc(gi.name)}</button>`; }).join('');
+    return `<div class="card lg-months"><div class="card-h"><span class="card-t">每月支出</span><span class="lg-mtotal">合計 <span class="pv">${wanStr(total)}</span></span></div><div class="lg-mcats">${chips}</div><div id="lg-mchart"></div></div>`;
   }
 
   function yearPageHtml(m) {
@@ -144,17 +187,9 @@ App.ViewsLedger = (function () {
     html += frameHtml(segTop(lv.tab));
     if (lv.tab === 'list') return html + listHtml();
     if (!m.r) return html + '<div class="card empty">這一年的資料不滿一個完整的月份</div>';
-    const { r, prev } = m, bad = badPair(m), y = yearChange(r, prev), bal = r.inc - r.exp;
-    html += `<div class="lg-tiles">${tileHtml('收入', r.inc, yPct(y.inc))}${tileHtml('支出', r.exp, yPct(y.exp))}${tileHtml('存下' + (r.inc ? ' ' + Math.round(bal / r.inc * 100) + '%' : ''), bal, yAmt(y.bal))}</div>`;
-    const income = [...L.INCOME_TYPES, '股息'].filter(t => r.byInc[t] || (prev && prev.byInc[t]))
-      .map(t => ({ name: t, color: 'var(--c-inc)', value: r.byInc[t] || 0, cmp: bad ? 0 : prev.byInc[t] || 0 }));
-    const note = bad ? '' : m.partial ? '黑線＝去年同期' : '黑線＝前一年';
-    html += whereHtml('收入來源', income, bad, income.length ? note : '', true);
-    const groups = L.GROUPS.map(g => g.id);
-    if (r.byGroup[NONE] > 0 || (!bad && prev.byGroup[NONE] > 0)) groups.push(NONE);
-    const expense = groups.map(g => ({ ...groupInfo(g), value: r.byGroup[g] || 0, cmp: bad ? 0 : prev.byGroup[g] || 0 }));
-    html += whereHtml('支出花在哪', expense, bad, income.length ? '' : note, false);
-    return html;
+    const r = m.r, bal = r.inc - r.exp;
+    html += `<div class="lg-tiles">${tileHtml('收入', r.inc)}${tileHtml('支出', r.exp)}${tileHtml('存下' + (r.inc ? ' ' + Math.round(bal / r.inc * 100) + '%' : ''), bal)}</div>`;
+    return html + incomeCardHtml(r) + pieCardHtml(r) + monthsCardHtml(m);
   }
 
   /* ---------- 大類內頁／細項內頁（同一個版型） ---------- */
@@ -166,14 +201,14 @@ App.ViewsLedger = (function () {
     let html = topbar(`‹ ${m.sel} 年`, title, m.sel + ' 年');
     html += `<div style="--gc:${gi.color}">`;
     if (m.r) {
-      const bad = badPair(m), v = scopeVal(m.r, page), pvv = m.prev ? scopeVal(m.prev, page) : 0;
+      const v = scopeVal(m.r, page);
       html += `<div class="nw-hero" style="padding-top:0"><div><div class="nw-num"><span class="pv">${fmt(v)}</span></div>
-        <div class="nw-day">${yoyLine(m, m.prev ? chg(v, pvv, bad) : null)}<span class="pill">占${m.partial ? '同期' : '全年'} ${m.r.exp ? Math.round(v / m.r.exp * 100) : 0}%</span></div></div></div>
+        <div class="nw-day"><span class="pill">占${m.partial ? '同期' : '全年'} ${m.r.exp ? Math.round(v / m.r.exp * 100) : 0}%</span></div></div></div>
         <div class="card"><div class="card-h"><span class="card-t">${esc(title)}・每年</span></div><div id="ly-chart"></div></div>`;
       if (!isSub) {
-        const rows = Object.keys(m.r.bySub).filter(k => k.startsWith(page.g + '|')).map(k => [k.slice(page.g.length + 1), m.r.bySub[k], m.prev ? (m.prev.bySub[k] || 0) : 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+        const rows = Object.keys(m.r.bySub).filter(k => k.startsWith(page.g + '|')).map(k => [k.slice(page.g.length + 1), m.r.bySub[k]]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
         const mx = Math.max(...rows.map(x => x[1]), 1);
-        html += `<div class="card pad0"><div class="list-h"><span>細項</span><span>點一項看它的每年變化與明細</span></div>${rows.map(([s, a, pa]) => `<div class="sub2" data-act="sub" data-g="${page.g}" data-s="${esc(s)}"><div class="sub2-l"><b>${esc(s)}</b><small>${yPct(m.prev ? chg(a, pa, bad) : null)}</small></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b><span class="pv">${fmt(a)}</span></b><small>${v ? Math.round(a / v * 100) : 0}%</small></div><span class="chev">›</span></div>`).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>`;
+        html += `<div class="card pad0"><div class="list-h"><span>細項</span><span>點一項看它的每年變化與明細</span></div>${rows.map(([s, a]) => `<div class="sub2" data-act="sub" data-g="${page.g}" data-s="${esc(s)}"><div class="sub2-l"><b>${esc(s)}</b></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b><span class="pv">${fmt(a)}</span></b><small>${v ? Math.round(a / v * 100) : 0}%</small></div><span class="chev">›</span></div>`).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>`;
       }
     }
     const list = m.tx.filter(t => t.k === 'exp' && yearOf(t, m.sel) && (t.g || NONE) === page.g && (!isSub || t.s === page.s))
@@ -186,8 +221,15 @@ App.ViewsLedger = (function () {
 
   // 圖：首頁＝每年收入 vs 支出；大類／細項內頁＝這個範圍每年一根
   function drawCharts(root, m) {
+    if (!App.Charts) return;
+    const mel = root.querySelector('#lg-mchart');
+    if (mel && App.Charts.stackedMonths && m.r) {
+      const d = monthData(m);
+      App.Charts.stackedMonths(mel, { months: d.months, colors: d.cats.map(g => groupInfo(g).color), allOn: true, height: Math.max(120, mel.clientHeight),
+        onPick: ym => { const x = d.months.find(k => k.ym === ym); if (!x || !x.values) return; lv.tab = 'list'; lv.month = ym.slice(5, 7); lv.n = PAGE; draw(root, false); } });
+    }
     const el = root.querySelector('#ly-chart');
-    if (!el || !App.Charts) return;
+    if (!el) return;
     if (!lv.page) {
       if (!App.Charts.yearPairs) return;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), inc: m.rows[i].inc, exp: m.rows[i].exp }));
@@ -195,7 +237,7 @@ App.ViewsLedger = (function () {
     } else if (m.r && App.Charts.yearBars) {
       const page = lv.page;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), value: scopeVal(m.rows[i], page) }));
-      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, onPick: y => { lv.year = y; lv.n = PAGE; draw(root, true); } });
+      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
     }
   }
 
@@ -209,7 +251,7 @@ App.ViewsLedger = (function () {
   // 範圍：預設只看所選年份；搜尋或「待確認」時看全部年份（待確認不受種類限制，外幣的待確認是不計入）
   function scoped(state) {
     const q = lv.q.trim().toLowerCase(), all = !!q || lv.onlyPending, ys = recYears(state.tx), year = lv.year === null ? ys[ys.length - 1] : lv.year;
-    let rows = state.tx.filter(t => all || yearOf(t, year));
+    let rows = state.tx.filter(t => all || (yearOf(t, year) && (!lv.month || t.d.slice(5, 7) === lv.month)));
     rows = lv.onlyPending ? rows.filter(t => t.rv === 1) : rows.filter(t => lv.kinds.includes(t.k));
     if (lv.fac) rows = rows.filter(t => t.ac === lv.fac);
     if (q) rows = rows.filter(t => [L.cleanDesc(t.n), t.n, t.s, t.memo].some(x => String(x || '').toLowerCase().includes(q)));
@@ -234,7 +276,7 @@ App.ViewsLedger = (function () {
 
   function listControlsHtml() {
     const { rows } = scoped(L.getState());
-    return `<button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}<button class="chip${lv.sort === 'amt' ? ' active' : ''}" data-act="sort">${lv.sort === 'amt' ? '金額' : '日期'}</button>`;
+    return `<button class="chip${lv.month ? ' active' : ''}" data-act="month">${lv.month ? +lv.month + '月' : '全年'} ▾</button><button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}<button class="chip${lv.sort === 'amt' ? ' active' : ''}" data-act="sort">${lv.sort === 'amt' ? '金額' : '日期'}</button>`;
   }
 
   function listHtml() {
@@ -680,6 +722,16 @@ App.ViewsLedger = (function () {
       const a = el.dataset.act, d = el.dataset;
       if (a === 'year') openYear(+d.year);
       else if (a === 'home') { lv.page = null; lv.n = PAGE; }
+      else if (a === 'mcat') {
+        const m = model(), on = selCats(m.r);
+        if (on.includes(d.g) && on.length === 1) return;
+        lv.mcats = on.includes(d.g) ? on.filter(g => g !== d.g) : [...on, d.g];
+      }
+      else if (a === 'month') {
+        const ym = new Set(L.getState().tx.filter(t => yearOf(t, lv.year)).map(t => t.d.slice(5, 7)));
+        V().openChooser('月份', [{ v: '', label: '全年' }, ...[...ym].sort().reverse().map(k => ({ v: k, label: +k + '月' }))], lv.month || '', v => { lv.month = v || null; lv.n = PAGE; draw(root, true); });
+        return;
+      }
       else if (a === 'sort') { lv.sort = lv.sort === 'date' ? 'amt' : 'date'; lv.n = PAGE; }
       else if (a === 'tab') {
         lv.tab = d.v; lv.n = PAGE; if (d.v === 'overview') lv.onlyPending = false;

@@ -671,7 +671,7 @@ App.Charts = (function () {
 
   // 每月堆疊長條。months：12 格，values 為 null 的月份只留 x 軸標籤
   function stackedMonths(container, opts) {
-    const W = 319, H = 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 15, gap = 2;
+    const W = 319, H = typeof opts.height === 'number' ? opts.height : 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 15, gap = 2;
     const months = opts.months || [], colors = opts.colors || [], pct = opts.mode === 'pct';
     const slot = (W - L) / Math.max(months.length, 1);
     const totals = months.map(m => m.values ? m.values.reduce((a, b) => a + b, 0) : 0);
@@ -682,7 +682,7 @@ App.Charts = (function () {
     for (let v = 0; v <= max + 1e-9; v += step)
       s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${pct ? Math.round(v * 100) + '%' : v ? wanLabel(v) : '0'}</text>`;
     months.forEach((m, i) => {
-      const on = m.ym === opts.selected, x = L + i * slot + (slot - bw) / 2;
+      const on = opts.allOn || m.ym === opts.selected, x = L + i * slot + (slot - bw) / 2;
       if (m.values) {
         const vals = pct ? m.values.map(v => totals[i] ? v / totals[i] : 0) : m.values;
         const segs = stackSegments(vals, max, ph, gap);
@@ -695,7 +695,7 @@ App.Charts = (function () {
         });
         s += '</g>';
       }
-      s += `<text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 5}">${escHtml(m.label)}</text>`;
+      s += `<text class="xl${on && !opts.allOn ? ' on' : ''}" x="${x + bw / 2}" y="${H - 5}">${escHtml(m.label)}</text>`;
     });
     const showAvg = !pct && typeof opts.avg === 'number';
     if (showAvg) s += `<line class="avg" x1="${L}" x2="${W}" y1="${Y(opts.avg)}" y2="${Y(opts.avg)}"/>`;
@@ -708,6 +708,24 @@ App.Charts = (function () {
       const hit = e.target && e.target.closest ? e.target.closest('[data-ym]') : null;
       if (hit && opts.onPick) opts.onPick(hit.getAttribute('data-ym'));
     };
+  }
+
+  // 環形圓餅。items：[{ value, color }]，從 12 點鐘方向順時針；中央文字由呼叫端用 HTML 疊上去
+  function donutSvg(items, opts) {
+    opts = opts || {};
+    const size = opts.size || 104, width = opts.width || 16, gap = opts.gap === undefined ? 2 : opts.gap;
+    const r = (size - width) / 2, c = 2 * Math.PI * r, mid = size / 2;
+    const live = (items || []).filter(x => x.value > 0), total = live.reduce((a, x) => a + x.value, 0);
+    let s = `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="支出占比">`;
+    const ring = (len, off, color) => `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke-width="${width}" style="stroke:${color}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${mid} ${mid})"/>`;
+    if (!total) return s + `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke-width="${width}" style="stroke:var(--soft)"/></svg>`;
+    let off = 0;
+    live.forEach(x => {
+      const part = x.value / total * c;
+      s += ring(live.length === 1 ? c : Math.max(part - gap, 0.5), off, x.color);
+      off += part;
+    });
+    return s + '</svg>';
   }
 
   // 年度收入／支出並排長條。inc/exp 是（推估）全年，incActual/expActual 是已發生的部分
@@ -783,5 +801,5 @@ App.Charts = (function () {
     };
   }
 
-  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, yearPairs, yearBars };
+  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, donutSvg, yearPairs, yearBars };
 })();
