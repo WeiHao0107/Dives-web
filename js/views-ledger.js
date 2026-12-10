@@ -131,8 +131,6 @@ App.ViewsLedger = (function () {
     const head = rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${ys[i]}${x.incomplete ? '<small class="yt-bad">資料不完整</small>' : ''}</span>`).join('');
     html += `<div class="card pad0 yt${multi ? '' : ' no-yoy'}${ys.length > 3 ? ' yt-tight' : ''}" style="--n:${ys.length}"><div class="yt-row h"><span>單位：萬</span>${head}${multi ? '<span>年增</span>' : ''}</div>`
       + `${line('b', '收入', x => x.inc)}${incRows}${line('b', '支出', x => x.exp)}${grpRows}${noneRow}${line('b', '結餘', x => x.inc - x.exp, 'bal')}</div>`;
-    if (m.hasDiv) html += `<div class="hint">收入包含「股息」：取自投資分頁的現金股利紀錄（和報表的股息相同）${m.live ? '，全年口徑下今年是實際數字、不推估' : ''}。如果股息是匯進有接 Moneybook 的銀行帳戶，請把那筆入帳在分類對應改成「不計入」，否則會算兩次。</div>`;
-    if (m.live) html += `<div class="hint">今年還沒過完：「同期」每年只比 1–${m.n} 月；「全年」把今年照 1–${m.n} 月的步調推估成 12 個月（圖上淺色的部分）。</div>`;
     return html;
   }
 
