@@ -749,5 +749,39 @@ App.Charts = (function () {
     };
   }
 
-  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, yearPairs };
+  // 單一數列的年度長條（大類／細項內頁）。value 是（推估）全年，actual 是已發生的部分
+  function yearBars(container, opts) {
+    const W = 319, H = 170, T = 20, B = 22, L = 36, ph = H - T - B, bw = 26;
+    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1), color = opts.color || 'var(--accent)';
+    const mx = Math.max(0, ...years.map(r => r.value));
+    const step = niceAmtStep(mx || 1, [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000]), max = mx > 0 ? mx * 1.08 : 1;
+    const Y = v => T + ph - v / max * ph, y0 = Y(0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="各年度金額">`;
+    for (let v = 0; v <= max; v += step)
+      s += `<line class="grid" x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 3}" text-anchor="end">${v ? wanLabel(v) : '0'}</text>`;
+    let anyEst = false;
+    years.forEach((r, i) => {
+      const on = r.year === opts.selected, x = L + i * slot + (slot - bw) / 2, v = r.value, a = typeof r.actual === 'number' ? r.actual : v;
+      const fill = `style="fill:${color}"`;
+      s += `<g opacity="${on ? 1 : 0.4}">`;
+      if (a < v) {
+        anyEst = true;
+        s += `<rect x="${x}" y="${Y(a)}" width="${bw}" height="${Math.max(y0 - Y(a), 0)}" ${fill}/>`
+          + `<path d="${roundedBar(x, Y(v), bw, Math.max(Y(a) - Y(v) - 2, 1), 4)}" ${fill} opacity=".35"/>`;
+      } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
+      if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${v >= 10000 ? wanLabel(v) : Math.round(v).toLocaleString('en-US')}</text>`;
+      s += `</g><text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
+    });
+    const items = anyEst ? ['<span class="lg est"><i style="background:var(--text)"></i>淺色＝今年推估的部分</span>'] : [];
+    container.innerHTML = s + '</svg>' + legendHtml(items);
+    container.onclick = e => {
+      const hit = e.target && e.target.closest ? e.target.closest('[data-year]') : null;
+      if (!hit || !opts.onPick) return;
+      const raw = hit.getAttribute('data-year'), y = years.find(r => String(r.year) === raw);
+      opts.onPick(y ? y.year : raw);
+    };
+  }
+
+  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, yearPairs, yearBars };
 })();

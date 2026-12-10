@@ -462,18 +462,20 @@ App.Ledger = (function () {
       expected = +throughMonth.slice(5, 7) - (monthComplete(throughMonth, cov) ? 0 : 1);
     }
     const result = {
-      year, exp: sum.exp, inc: sum.inc, byGroup: sum.byGroup, byInc: sum.byInc,
+      year, exp: sum.exp, inc: sum.inc, byGroup: sum.byGroup, bySub: sum.bySub, byInc: sum.byInc,
       months: completed.length, estimated: currentFull && completed.length > 0 && completed.length < 12,
       incomplete: completed.length === 0 || completed.length < expected,
     };
     if (currentFull) {
       const actual = summarize(coveredTx);
-      result.actual = { exp: actual.exp, inc: actual.inc };
+      // 實際累計（含沒過完的月份）連同分項一起帶出去：圖表要用它畫「已發生」的部分
+      result.actual = { exp: actual.exp, inc: actual.inc, byGroup: actual.byGroup, bySub: actual.bySub, byInc: actual.byInc };
       // 只用完整月份推估；實際累計另含未過完月份，沒有完整月份時不除以零。
       if (result.estimated) {
         result.exp = result.exp / completed.length * 12;
         result.inc = result.inc / completed.length * 12;
         for (const key of Object.keys(result.byGroup)) result.byGroup[key] = result.byGroup[key] / completed.length * 12;
+        for (const key of Object.keys(result.bySub)) result.bySub[key] = result.bySub[key] / completed.length * 12;
         for (const key of Object.keys(result.byInc)) result.byInc[key] = result.byInc[key] / completed.length * 12;
       }
     }

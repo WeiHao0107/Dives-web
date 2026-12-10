@@ -96,7 +96,7 @@ test('yearSummary：全年推估同步放大分類，actual 保留未過完月�
   assert.deepEqual([s.exp, s.inc, s.months, s.estimated, s.incomplete], [900, 1800, 2, true, false]);
   assert.deepEqual(s.byGroup, { fixed: 600, daily: 0, quality: 0, special: 0, none: 300 });
   assert.deepEqual(s.byInc, { 薪資: 1800 });
-  assert.deepEqual(s.actual, { exp: 175, inc: 340 });
+  assert.deepEqual([s.actual.exp, s.actual.inc], [175, 340]);   // v187 起 actual 另帶 byGroup／bySub／byInc（見下一個測試）
   assert.equal(JSON.stringify({ tx, c }), before);
 });
 test('yoy：收支年增、結餘差與儲蓄率百分點，任一年度不完整則不比較', () => {
@@ -116,4 +116,17 @@ test('yearSummary：今年還沒有過完的月份（一月初）時，同期口
   const s = L.yearSummary(tx, c, 2026, 'same'), p = L.yearSummary(tx, c, 2025, 'same');
   assert.deepEqual([s.exp, s.months, s.incomplete, s.estimated, p.exp], [12000, 12, false, false, 9600]);
   assert.equal(L.yoy(s, p).exp, 25);
+});
+
+test('yearSummary：bySub 與 actual 的分項；推估時同比例放大', () => {
+  const tx = [];
+  for (let m = 1; m <= 11; m++) { const mm = String(m).padStart(2, '0'); tx.push(R(`2026-${mm}-05`, 1000, 'daily', '飲食'), R(`2026-${mm}-06`, 500, 'special', '旅遊'), R(`2026-${mm}-05`, 3000, null, '薪資', 'inc')); }
+  tx.push(R('2026-12-02', 200, 'daily', '飲食'));
+  const c = L.coverage({ tx: [], imports: [{ from: '2026-01-01', to: '2026-12-08' }] });
+  const s = L.yearSummary(tx, c, 2026, 'same');
+  assert.deepEqual(s.bySub, { 'daily|飲食': 11000, 'special|旅遊': 5500 });
+  const f = L.yearSummary(tx, c, 2026, 'full');
+  assert.deepEqual(f.bySub, { 'daily|飲食': 12000, 'special|旅遊': 6000 });
+  assert.deepEqual(f.actual.bySub, { 'daily|飲食': 11200, 'special|旅遊': 5500 });
+  assert.deepEqual([f.actual.byGroup.daily, f.actual.byGroup.special, f.actual.byInc.薪資, f.actual.exp, f.actual.inc], [11200, 5500, 33000, 16700, 33000]);
 });
