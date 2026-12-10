@@ -417,3 +417,22 @@ test('年度頁：每月圖可切換成收入，分段與收入卡相同、各�
   click('mkind', 'v', 'inc');
   assert.equal(mtotal(root.innerHTML), '2.1萬');
 });
+
+test('長條圖：傳容器寬度時 viewBox 跟著變寬、長條依格子加寬；每根上方標數字', () => {
+  const c = fakeContainer();
+  const years = [2024, 2025, 2026].map(y => ({ year: y, label: String(y), inc: 800000, exp: 600000, value: 250000 }));
+  App.Charts.yearPairs(c, { years, allOn: true, width: 350, height: 200 });
+  assert.match(c.innerHTML, /viewBox="0 0 350 200"/);
+  App.Charts.yearPairs(c, { years, allOn: true });
+  assert.match(c.innerHTML, /viewBox="0 0 319 196"/);
+  App.Charts.yearBars(c, { years, selected: 2026, width: 350, height: 124 });
+  assert.match(c.innerHTML, /viewBox="0 0 350 124"/);
+  assert.equal((c.innerHTML.match(/class="vl( off)?"/g) || []).length, 3);
+  assert.equal((c.innerHTML.match(/class="vl off"/g) || []).length, 2);
+  const months = [{ ym: '2026-01', label: '1', values: [20000, 7000] }, { ym: '2026-02', label: '2', values: [0, 300] }, { ym: '2026-03', label: '3', values: null }];
+  App.Charts.stackedMonths(c, { months, colors: ['var(--g-fixed)', 'var(--g-daily)'], allOn: true, totals: true, width: 350, height: 220 });
+  assert.match(c.innerHTML, /viewBox="0 0 350 220"/);
+  assert.deepEqual([...c.innerHTML.matchAll(/class="vl"[^>]*>([^<]+)</g)].map(x => x[1]), ['2.7']);
+  App.Charts.stackedMonths(c, { months, colors: [], allOn: true });
+  assert.doesNotMatch(c.innerHTML, /class="vl/);
+});

@@ -923,6 +923,7 @@ svg .avg { stroke: var(--primary); stroke-width: 1; stroke-dasharray: 3 3; }
 svg .avg-t { font-size: 9.5px; fill: var(--primary); font-weight: 700; text-anchor: end; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
 svg .hit { cursor: pointer; }
 svg .vl { font-size: 9.5px; font-weight: 700; fill: var(--text); text-anchor: middle; }
+svg .vl.off { fill: var(--sub); font-weight: 600; }
 .chart-legend.wrap { flex-wrap: wrap; gap: 4px 12px; padding: 8px 2px 0; }
 .lg.dot i { border-radius: 50%; background: var(--text); }
 .lg.avgk i { width: 14px; height: 0; border-top: 1.5px dashed var(--primary); border-radius: 0; vertical-align: 3px; }

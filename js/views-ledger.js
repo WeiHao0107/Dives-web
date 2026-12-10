@@ -237,7 +237,7 @@ App.ViewsLedger = (function () {
     const mel = root.querySelector('#lg-mchart');
     if (mel && App.Charts.stackedMonths && m.r) {
       const d = monthData(m);
-      App.Charts.stackedMonths(mel, { months: d.months, colors: d.sr.on.map(x => x.color), allOn: true, height: Math.max(120, mel.clientHeight),
+      App.Charts.stackedMonths(mel, { months: d.months, colors: d.sr.on.map(x => x.color), allOn: true, totals: true, width: mel.clientWidth, height: Math.max(120, mel.clientHeight),
         onPick: ym => { const x = d.months.find(k => k.ym === ym); if (!x || !x.values) return; lv.tab = 'list'; lv.month = ym.slice(5, 7); lv.n = PAGE; draw(root, false); } });
     }
     const el = root.querySelector('#ly-chart');
@@ -245,11 +245,11 @@ App.ViewsLedger = (function () {
     if (!lv.page) {
       if (!App.Charts.yearPairs) return;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), inc: m.rows[i].inc, exp: m.rows[i].exp }));
-      App.Charts.yearPairs(el, { years, allOn: true, onPick: y => { openYear(y); draw(root, false); }, height: Math.max(120, el.clientHeight) });
+      App.Charts.yearPairs(el, { years, allOn: true, onPick: y => { openYear(y); draw(root, false); }, width: el.clientWidth, height: Math.max(120, el.clientHeight - 22) });
     } else if (m.r && App.Charts.yearBars) {
       const page = lv.page;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), value: scopeVal(m.rows[i], page) }));
-      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, height: 124, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; lv.micats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
+      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, width: el.clientWidth, height: 124, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; lv.micats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
     }
   }
 

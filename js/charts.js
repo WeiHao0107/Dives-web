@@ -671,12 +671,13 @@ App.Charts = (function () {
 
   // 每月堆疊長條。months：12 格，values 為 null 的月份只留 x 軸標籤
   function stackedMonths(container, opts) {
-    const W = 319, H = typeof opts.height === 'number' ? opts.height : 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 18, gap = 2;
+    const W = chartW(opts), H = typeof opts.height === 'number' ? opts.height : 178, T = 14, B = 20, L = 30, ph = H - T - B, gap = 2;
     const months = opts.months || [], colors = opts.colors || [], pct = opts.mode === 'pct';
-    const slot = (W - L) / Math.max(months.length, 1);
+    const slot = (W - L) / Math.max(months.length, 1), bw = Math.round(slot * 0.74);
     const totals = months.map(m => m.values ? m.values.reduce((a, b) => a + b, 0) : 0);
     const raw = Math.max(1, ...totals);
-    const max = pct ? 1 : raw * 1.06, step = pct ? 0.5 : niceAmtStep(raw, [2000, 5000, 10000, 20000, 50000, 100000, 200000]);
+    // opts.totals：每根上方標合計（單位萬，一位小數），上方多留一點空間
+    const max = pct ? 1 : raw * (opts.totals ? 1.12 : 1.06), step = pct ? 0.5 : niceAmtStep(raw, [2000, 5000, 10000, 20000, 50000, 100000, 200000]);
     const Y = v => T + ph - v / max * ph;
     let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="每月支出走勢">`;
     for (let v = 0; v <= max + 1e-9; v += step)
@@ -694,6 +695,7 @@ App.Charts = (function () {
           s += j === last ? `<path d="${roundedBar(x, T + g.y, bw, g.h, 4)}" ${fill}/>` : `<rect x="${x}" y="${T + g.y}" width="${bw}" height="${g.h}" ${fill}/>`;
         });
         s += '</g>';
+        if (opts.totals && !pct && totals[i] >= 500) s += `<text class="vl${on ? '' : ' off'}" x="${x + bw / 2}" y="${Y(totals[i]) - 4}">${+(totals[i] / 10000).toFixed(1)}</text>`;
       }
       s += `<text class="xl${on && !opts.allOn ? ' on' : ''}" x="${x + bw / 2}" y="${H - 5}">${escHtml(m.label)}</text>`;
     });
@@ -709,6 +711,9 @@ App.Charts = (function () {
       if (hit && opts.onPick) opts.onPick(hit.getAttribute('data-ym'));
     };
   }
+
+  // 圖寬：呼叫端傳容器寬度，viewBox 才會剛好填滿（固定 319 時高的容器會在左右留白）
+  function chartW(opts) { return typeof opts.width === 'number' && opts.width > 0 ? Math.max(240, Math.round(opts.width)) : 319; }
 
   // 環形圓餅。items：[{ value, color }]，從 12 點鐘方向順時針；中央文字由呼叫端用 HTML 疊上去
   function donutSvg(items, opts) {
@@ -730,8 +735,8 @@ App.Charts = (function () {
 
   // 年度收入／支出並排長條。inc/exp 是（推估）全年，incActual/expActual 是已發生的部分
   function yearPairs(container, opts) {
-    const W = 319, H = typeof opts.height === 'number' ? opts.height : 196, T = 18, B = 22, L = 36, ph = H - T - B, bw = 22, gap = 2;
-    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1);
+    const W = chartW(opts), H = typeof opts.height === 'number' ? opts.height : 196, T = 18, B = 22, L = 32, ph = H - T - B, gap = 2;
+    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1), bw = Math.round(Math.min(44, (slot - gap) * 0.42));
     const act = (v, a) => (typeof a === 'number' ? a : v);
     const mx = Math.max(0, ...years.flatMap(r => [r.inc, r.exp]));
     const step = niceAmtStep(mx || 1, [200000, 500000, 1000000, 2000000, 5000000]), max = mx > 0 ? mx * 1.08 : 1;
@@ -769,8 +774,8 @@ App.Charts = (function () {
 
   // 單一數列的年度長條（大類／細項內頁）。value 是（推估）全年，actual 是已發生的部分
   function yearBars(container, opts) {
-    const W = 319, H = typeof opts.height === 'number' ? opts.height : 170, T = 20, B = 22, L = 36, ph = H - T - B, bw = 26;
-    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1), color = opts.color || 'var(--accent)';
+    const W = chartW(opts), H = typeof opts.height === 'number' ? opts.height : 170, T = 20, B = 22, L = 32, ph = H - T - B;
+    const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1), bw = Math.round(Math.min(56, slot * 0.62)), color = opts.color || 'var(--accent)';
     const mx = Math.max(0, ...years.map(r => r.value));
     const step = niceAmtStep(mx || 1, [10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000]), max = mx > 0 ? mx * 1.08 : 1;
     const Y = v => T + ph - v / max * ph, y0 = Y(0);
@@ -787,8 +792,9 @@ App.Charts = (function () {
         s += `<rect x="${x}" y="${Y(a)}" width="${bw}" height="${Math.max(y0 - Y(a), 0)}" ${fill}/>`
           + `<path d="${roundedBar(x, Y(v), bw, Math.max(Y(a) - Y(v) - 2, 1), 4)}" ${fill} opacity=".35"/>`;
       } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
-      if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${v >= 10000 ? wanLabel(v) : Math.round(v).toLocaleString('en-US')}</text>`;
-      s += `</g><text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      s += '</g>';
+      if (v > 0) s += `<text class="vl${on ? '' : ' off'}" x="${x + bw / 2}" y="${Y(v) - 5}">${v >= 10000 ? wanLabel(v) : Math.round(v).toLocaleString('en-US')}</text>`;
+      s += `<text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
       s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
     });
     const items = anyEst ? ['<span class="lg est"><i style="background:var(--text)"></i>淺色＝今年推估的部分</span>'] : [];
