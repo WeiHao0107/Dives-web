@@ -531,12 +531,62 @@ App.ViewsLedger = (function () {
     });
   }
 
+  // 問 zip 密碼的面板。密碼只留在這個函式的區域變數，解完就丟；回傳 Promise<Uint8Array|null>（取消 → null）
+  function askZipBytes(zip, name) {
+    return new Promise(resolve => {
+      const body = '<input class="input" id="zp-pw" type="password" autocomplete="off" placeholder="密碼">'
+        + '<div class="hint" id="zp-err" style="color:var(--accent);margin-top:8px;display:none">密碼不對</div>'
+        + '<div class="hint" style="margin-top:8px">Moneybook 匯出檔的密碼。只在這次解壓縮使用，不會儲存。</div>';
+      const ov = UI.openSheet('輸入壓縮檔密碼', body,
+        '<button class="btn btn-ghost" id="zp-cancel">取消</button><button class="btn btn-primary" id="zp-go">解開</button>');
+      const pw = ov.querySelector('#zp-pw'), err = ov.querySelector('#zp-err');
+      let busy = false, settled = false;
+      const finish = v => { if (settled) return; settled = true; pw.value = ''; UI.closeSheet(); resolve(v); };
+      const go = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          finish(await App.ZipAes.extract(zip, name, pw.value));
+        } catch (e) {
+          busy = false;
+          if (e && e.message === 'bad-password') { err.style.display = ''; pw.select(); pw.focus(); return; }
+          UI.toast('不支援這種壓縮檔格式', 'error'); finish(null);
+        }
+      };
+      ov.querySelector('#zp-go').addEventListener('click', go);
+      ov.querySelector('#zp-cancel').addEventListener('click', () => finish(null));
+      ov.querySelector('.sheet-close').addEventListener('click', () => finish(null));
+      ov.addEventListener('click', e => { if (e.target === ov) finish(null); });
+      pw.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+      setTimeout(() => pw.focus(), 50);
+    });
+  }
+
+  // 一個 zip → 裡面所有「明細」CSV 的 { name, text }；取消或失敗回 []
+  async function readZip(f) {
+    let zip = new Uint8Array(await f.arrayBuffer());
+    const out = [];
+    try {
+      let ents;
+      try { ents = App.ZipAes.list(zip).filter(e => e.name.indexOf('明細') >= 0 && /\.csv$/i.test(e.name)); }
+      catch (e) { UI.toast('不支援這種壓縮檔格式', 'error'); return out; }
+      if (!ents.length) { UI.toast('壓縮檔裡找不到明細檔', 'error'); return out; }
+      for (const e of ents) {
+        let bytes;
+        if (e.encrypted) bytes = await askZipBytes(zip, e.name);
+        else { try { bytes = await App.ZipAes.extract(zip, e.name, ''); } catch (x) { UI.toast('不支援這種壓縮檔格式', 'error'); bytes = null; } }
+        if (bytes) out.push({ name: e.name, text: new TextDecoder('utf-8').decode(bytes) });
+      }
+    } finally { zip = null; }
+    return out;
+  }
+
   // 選檔 → 讀成文字 → 預覽頁。檔案選擇器一定要在點擊當下開，所以 input 同步建立
   function openImport() {
     const old = document.getElementById('lg-file');
     if (old) old.remove();
     const inp = document.createElement('input');
-    inp.type = 'file'; inp.id = 'lg-file'; inp.accept = '.csv,text/csv'; inp.multiple = true; inp.style.display = 'none';
+    inp.type = 'file'; inp.id = 'lg-file'; inp.accept = '.csv,.zip,text/csv,application/zip,application/x-zip-compressed'; inp.multiple = true; inp.style.display = 'none';
     document.body.appendChild(inp);
     inp.addEventListener('change', async () => {
       const picked = [...inp.files];
@@ -548,8 +598,12 @@ App.ViewsLedger = (function () {
         fr.onerror = () => res(null);
         fr.readAsText(f, 'UTF-8');
       });
-      const files = (await Promise.all(picked.map(read))).filter(Boolean);
-      if (!files.length) return UI.toast('讀不到檔案', 'error');
+      const isZip = f => /\.zip$/i.test(f.name) || /zip/.test(f.type || '');
+      const files = (await Promise.all(picked.filter(f => !isZip(f)).map(read))).filter(Boolean);
+      for (const f of picked.filter(isZip)) {
+        try { files.push(...await readZip(f)); } catch (e) { UI.toast('讀不到檔案', 'error'); }
+      }
+      if (!files.length) { if (!picked.some(isZip)) UI.toast('讀不到檔案', 'error'); return; }
       imp.files = files; recompute();
       lv.page = { type: 'import' };
       if (lv.root && lv.root.isConnected) draw(lv.root, false);
