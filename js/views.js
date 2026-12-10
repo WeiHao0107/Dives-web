@@ -3565,5 +3565,5 @@ App.Views = (function () {
 
   return { portfolio, history, report, assets, settings, openTxForm, resetAssetsNav, resetReportNav, resetPortfolioNav, resetSettingsNav, resetHistoryNav,
     // 共用元件（供 views-futures.js）
-    seg, applyRange, autoGran, chartLabels, rangeControlHtml, bindRangeControl, yearControlHtml, bindYearControl, chartRange, openChooser, openMoneyForm, maskAmounts, eyeBtnHtml, addWithRefreshHtml, bindRefresh };
+    seg, applyRange, autoGran, chartLabels, rangeControlHtml, bindRangeControl, yearControlHtml, bindYearControl, chartRange, openChooser, openMoneyForm, maskAmounts, eyeBtnHtml, addWithRefreshHtml, bindRefresh, fabHtml };
 })();

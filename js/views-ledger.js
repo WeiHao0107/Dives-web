@@ -18,10 +18,12 @@ App.ViewsLedger = (function () {
   const SHORT = { 社區管理費: '管理', 健康醫療: '醫療', 個人照護: '照護', 日常服飾: '服飾', 運動健身: '健身', 健康保健: '保健', 高級餐廳: '餐廳', 電子產品: '3C', 家具及家電: '家電', 運動及戶外裝備: '裝備', 特殊醫療: '特醫', 電信及網路費: '電信' };
 
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
-  const lv = { tab: 'overview', ym: null, mode: 'amt', open: null, page: null, onlyPending: false };
+  const lv = { tab: 'overview', ym: null, mode: 'amt', open: null, page: null, onlyPending: false,
+    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null };
+  const MAX_ROWS = 300;   // 搜尋全部月份時最多畫這麼多列，免得一次塞幾千個節點
 
   const thruYm = () => { const c = L.coverage(L.getState()); return c.through ? c.through.slice(0, 7) : null; };
-  function reset() { lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.ym = thruYm(); }
+  function reset() { lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.ym = thruYm(); }
 
   // 以年月直接運算（Ledger 的 shiftMonth 沒有匯出）
   function shift(ym, off) {
@@ -60,10 +62,15 @@ App.ViewsLedger = (function () {
     return `<svg class="ring" viewBox="0 0 44 44"><circle class="ring-t" cx="22" cy="22" r="${r}"/><circle class="ring-v" cx="22" cy="22" r="${r}" style="stroke:${color}" stroke-dasharray="${(c * Math.min(p, 1)).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 22 22)"/><text x="22" y="26" text-anchor="middle">${Math.round(p * 100)}%</text></svg>`;
   }
 
+  // 每列都可點（data-rid）開編輯面板；收入加 ＋ 與漲色，不計入灰掉、第二行放原因
   function txRow(t) {
-    const gc = t.g ? `var(--g-${t.g})` : 'var(--chev)';
+    const isX = t.k === 'x', isInc = t.k === 'inc';
+    const gc = isInc ? 'var(--c-inc)' : t.g ? `var(--g-${t.g})` : 'var(--chev)';
     const meta = [t.s, t.ac, mdOf(t.d)].filter(Boolean).map(esc).join(' · ');
-    return `<div class="tx-row" style="--gc:${gc}"><span class="tile">${esc(SHORT[t.s] || String(t.s || '').slice(0, 2))}</span><div class="tx-main"><div class="tx-sym">${esc(L.cleanDesc(t.n))}${t.rv === 1 ? '<span class="rv">待確認</span>' : ''}</div><div class="tx-sub">${meta}</div></div><div class="tx-amt pv">${fmt(t.a)}</div></div>`;
+    const tile = isX ? '不計' : (SHORT[t.s] || String(t.s || '').slice(0, 2));
+    const amt = t.a === null || t.a === undefined ? (t.cur ? esc(t.cur + ' ' + t.fa) : '—') : fmt(t.a);
+    const amtHtml = isInc ? `<div class="tx-amt" style="color:${UI.pnlColor(1)}">＋<span class="pv">${amt}</span></div>` : `<div class="tx-amt pv">${amt}</div>`;
+    return `<div class="tx-row${isX ? ' x' : ''}" data-rid="${esc(t.id)}" style="--gc:${gc}"><span class="tile">${esc(tile)}</span><div class="tx-main"><div class="tx-sym">${esc(L.cleanDesc(t.n))}${t.rv === 1 ? '<span class="rv">待確認</span>' : ''}</div><div class="tx-sub">${meta}</div></div>${amtHtml}</div>`;
   }
 
   // 近 6 個過完的月份（不含所選月份）；往回最多找 36 個月
@@ -125,7 +132,7 @@ App.ViewsLedger = (function () {
     const nPend = L.pending().length;
     let html = nPend > 0 ? `<button class="card pend-row" data-act="pending"><span>${nPend} 筆待確認</span><span class="chev">›</span></button>` : '';
     html += heroHtml(ym, ctx, cov) + segTop(lv.tab);
-    if (lv.tab === 'list') return html + `<div class="card"><div class="empty" style="padding:24px 8px">明細在下一版提供</div></div>`;
+    if (lv.tab === 'list') return html + listHtml(ym);
 
     html += `<div class="card banner" data-act="year" role="button" tabindex="0"><div class="bc"><div class="k">收入</div><div class="v pv">${inc ? fmt(inc) : '—'}</div></div><div class="bc"><div class="k">結餘</div><div class="v pv" style="color:${UI.pnlColor(bal)}">${inc ? (bal >= 0 ? '+' : '−') + fmt(Math.abs(bal)) : '—'}</div></div><div class="bc"><div class="k">儲蓄率</div><div class="v">${inc ? Math.round(bal / inc * 100) + '%' : '—'}</div></div><span class="bn-chev">›</span></div>`;
     html += `<div class="card"><div class="card-h"><span class="card-t">每月走勢</span><span class="seg"><button class="seg-btn${lv.mode === 'amt' ? ' active' : ''}" data-act="mode" data-v="amt">金額</button><button class="seg-btn${lv.mode === 'pct' ? ' active' : ''}" data-act="mode" data-v="pct">比例</button></span></div><div id="lg-chart"></div></div>`;
@@ -173,6 +180,183 @@ App.ViewsLedger = (function () {
     return html;
   }
 
+  /* ---------- 明細 ---------- */
+  const FUNNEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>';
+  const WK = ['日', '一', '二', '三', '四', '五', '六'];
+  const KIND_LABEL = { exp: '支出', inc: '收入', x: '不計入' };
+  const defaultKinds = () => lv.kinds.length === 2 && lv.kinds.includes('exp') && lv.kinds.includes('inc');
+  const filterOn = () => !defaultKinds() || !!lv.fac || lv.onlyPending;
+
+  // 範圍：預設只看所選月份；搜尋或「待確認」時看全部月份（待確認不受種類限制，外幣的待確認是不計入）
+  function scoped(state, ym) {
+    const q = lv.q.trim().toLowerCase(), all = !!q || lv.onlyPending;
+    let rows = state.tx.filter(t => all || t.d.slice(0, 7) === ym);
+    rows = lv.onlyPending ? rows.filter(t => t.rv === 1) : rows.filter(t => lv.kinds.includes(t.k));
+    if (lv.fac) rows = rows.filter(t => t.ac === lv.fac);
+    if (q) rows = rows.filter(t => [L.cleanDesc(t.n), t.n, t.s, t.memo].some(x => String(x || '').toLowerCase().includes(q)));
+    return { rows, all };
+  }
+
+  function resHtml() {
+    const state = L.getState(), ym = lv.ym, { rows: base, all } = scoped(state, ym);
+    let rows = lv.fg ? base.filter(t => t.g === lv.fg) : base;
+    rows = rows.slice().sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : (b.a || 0) - (a.a || 0));
+    const cut = rows.length > MAX_ROWS;
+    if (cut) rows = rows.slice(0, MAX_ROWS);
+    const chips = `<div class="chips"><button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${base.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:var(--g-${g.id})"></i>${esc(g.name)}</button>`).join('')}</div>`;
+    const scope = all ? `<div class="scope-line">${lv.q.trim() ? '搜尋全部月份' : '全部月份的待確認'}</div>` : '';
+    const days = [];
+    rows.forEach(t => { const last = days[days.length - 1]; if (last && last.d === t.d) last.list.push(t); else days.push({ d: t.d, list: [t] }); });
+    const body = days.map(day => {
+      const sum = day.list.filter(t => t.k === 'exp').reduce((a, t) => a + t.a, 0);
+      return `<div class="day-h"><span>${+day.d.slice(5, 7)}月${+day.d.slice(8, 10)}日 週${WK[new Date(day.d + 'T00:00:00').getDay()]}</span><span class="pv">${sum ? fmt(sum) : ''}</span></div><div class="card pad0" style="margin-bottom:4px">${day.list.map(txRow).join('')}</div>`;
+    }).join('') || `<div class="card"><div class="empty" style="padding:24px 8px">${lv.q.trim() || filterOn() || lv.fg ? '沒有符合的紀錄' : '這個月沒有紀錄'}</div></div>`;
+    return chips + scope + body + (cut ? `<div class="scope-line">只顯示最新 ${MAX_ROWS} 筆，請縮小搜尋範圍</div>` : '');
+  }
+
+  function listHtml() {
+    return `<div class="tx-bar"><input class="input search" id="lg-search" placeholder="搜尋說明、細項或備註" value="${esc(lv.q)}"><button class="tx-funnel${filterOn() ? ' on' : ''}" id="lg-funnel" aria-label="篩選">${FUNNEL}</button></div><div id="lg-res">${resHtml()}</div>`;
+  }
+
+  // 只重畫清單區，搜尋框不動（輸入中不會掉焦點、不會跳捲動位置）
+  function refreshRes(root) {
+    const res = root.querySelector('#lg-res');
+    if (!res) return;
+    res.innerHTML = resHtml();
+    bindRes(root);
+    V().maskAmounts(res);
+  }
+  function bindRes(root) {
+    const res = root.querySelector('#lg-res');
+    if (!res) return;
+    res.querySelectorAll('[data-flt]').forEach(b => b.addEventListener('click', () => { lv.fg = b.dataset.flt; refreshRes(root); }));
+  }
+
+  function openFilter(root) {
+    let kinds = lv.kinds.slice(), ac = lv.fac, pend = lv.onlyPending;
+    const accts = [...new Set(L.getState().tx.map(t => t.ac).filter(Boolean))].sort();
+    const chip = (attr, v, label, on) => `<span ${attr}="${esc(v)}" class="${on ? 'on' : ''}" role="button" tabindex="0">${esc(label)}</span>`;
+    const body = `<div style="--gc:var(--accent)">
+      <div class="fld-l" style="margin-top:0">種類</div><div class="ssel" id="ff-k">${Object.keys(KIND_LABEL).map(k => chip('data-k', k, KIND_LABEL[k], kinds.includes(k))).join('')}</div>
+      <div class="fld-l">帳戶</div><div class="ssel" id="ff-a">${chip('data-a', '', '全部', !ac)}${accts.map(a => chip('data-a', a, a, ac === a)).join('')}</div>
+      <div class="fld-l">其他</div><div class="ssel" id="ff-p">${chip('data-p', '1', '只看待確認', pend)}</div></div>`;
+    const ov = UI.openSheet('篩選', body, '<button class="btn btn-ghost" id="ff-reset">重設</button><button class="btn btn-primary" id="ff-apply">套用</button>');
+    ov.querySelectorAll('#ff-k span').forEach(el => el.addEventListener('click', () => {
+      const k = el.dataset.k, i = kinds.indexOf(k);
+      if (i >= 0) kinds.splice(i, 1); else kinds.push(k);
+      el.classList.toggle('on', i < 0);
+    }));
+    ov.querySelectorAll('#ff-a span').forEach(el => el.addEventListener('click', () => {
+      ac = el.dataset.a;
+      ov.querySelectorAll('#ff-a span').forEach(x => x.classList.toggle('on', x === el));
+    }));
+    ov.querySelector('#ff-p span').addEventListener('click', e => { pend = !pend; e.currentTarget.classList.toggle('on', pend); });
+    ov.querySelector('#ff-reset').addEventListener('click', () => { lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.onlyPending = false; UI.closeSheet(); draw(root, true); });
+    ov.querySelector('#ff-apply').addEventListener('click', () => {
+      lv.kinds = kinds.length ? kinds : ['exp', 'inc']; lv.fac = ac; lv.onlyPending = pend;
+      UI.closeSheet(); draw(root, true);
+    });
+  }
+
+  /* ---------- 新增／編輯面板 ---------- */
+  function redraw() { if (lv.root && lv.root.isConnected) draw(lv.root, true); }
+
+  // 待確認的原因：由紀錄本身推得（沒有對應的分類、外幣、方向不符，其餘當成可能重複）
+  function pendingNote(t) {
+    if (t.s === L.UNCAT || (t.mb && !L.resolveMap(t.mb, L.getState().map))) return '這個 Moneybook 分類還沒對應到細項';
+    if (t.cur && t.cur !== 'TWD') return '外幣交易，請確認要不要計入';
+    if (t.s === '方向不符') return '金額方向和分類不符';
+    return '可能和一筆手動新增的紀錄重複';
+  }
+
+  function openRecordForm(rec) {
+    const edit = !!rec, foreign = edit && !!rec.cur && rec.cur !== 'TWD';
+    const grpOf = id => L.GROUPS.find(g => g.id === id);
+    const f = { k: edit ? rec.k : 'exp', g: null, s: '' };
+    if (edit && rec.k === 'exp' && grpOf(rec.g)) { f.g = rec.g; if (grpOf(rec.g).subs.includes(rec.s)) f.s = rec.s; }
+    if (edit && rec.k === 'inc' && L.INCOME_TYPES.includes(rec.s)) f.s = rec.s;
+    const accts = [...new Set(L.getState().tx.map(t => t.ac).filter(Boolean))].sort();
+    const span = (attr, v, label, on, gc) => `<span ${attr}="${esc(v)}" class="${on ? 'on' : ''}"${gc ? ` style="--gc:${gc}"` : ''} role="button" tabindex="0">${esc(label)}</span>`;
+    const catHtml = () => {
+      if (f.k === 'x') return '<div class="fld-l">不計入的紀錄不分類，也不會算進收支</div>';
+      if (f.k === 'inc') return `<div class="fld-l">收入類型</div><div class="ssel" style="--gc:var(--c-inc)">${L.INCOME_TYPES.map(s => span('data-s', s, s, f.s === s)).join('')}</div>`;
+      const g = grpOf(f.g);
+      return `<div class="fld-l">大類</div><div class="gsel">${L.GROUPS.map(x => span('data-g', x.id, x.name, f.g === x.id, `var(--g-${x.id})`)).join('')}</div>`
+        + (g ? `<div class="fld-l">細項</div><div class="ssel" style="--gc:var(--g-${g.id})">${g.subs.map(s => span('data-s', s, s, f.s === s)).join('')}</div>` : '');
+    };
+    const val = (v) => esc(v === undefined || v === null ? '' : v);
+    const body = `${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}
+      <div class="seg seg-wide" id="rf-kind">${Object.keys(KIND_LABEL).map(k => `<button class="seg-btn${f.k === k ? ' active' : ''}" data-v="${k}">${KIND_LABEL[k]}</button>`).join('')}</div>
+      <div class="amt-in"><small>金額 (TWD)</small>${foreign ? `<div class="rf-fx">原幣金額：${esc(rec.cur)} ${esc(rec.fa)}</div>` : ''}<input class="input amt-field" id="rf-a" type="number" inputmode="numeric" min="1" step="1" placeholder="${foreign ? '換算成台幣的金額' : '0'}" value="${foreign ? '' : val(edit ? rec.a : '')}"></div>
+      <div id="rf-cat">${catHtml()}</div>
+      <div class="fld-l">日期</div><input class="input" id="rf-d" type="date" value="${val(edit ? rec.d : U.isoDate())}">
+      <div class="fld-l">說明</div><input class="input" id="rf-n" type="text" value="${val(edit ? L.cleanDesc(rec.n) : '')}">
+      <div class="fld-l">帳戶</div><input class="input" id="rf-ac" type="text" list="rf-acl" value="${val(edit ? rec.ac : '')}"><datalist id="rf-acl">${accts.map(a => `<option value="${esc(a)}"></option>`).join('')}</datalist>
+      <div class="fld-l">備註（選填）</div><input class="input" id="rf-m" type="text" value="${val(edit ? rec.memo : '')}">`;
+    const foot = `${edit ? '<button class="btn btn-danger" id="rf-del">刪除</button>' : ''}<button class="btn btn-ghost" id="rf-cancel">取消</button><button class="btn btn-primary" id="rf-save">儲存</button>`;
+    const ov = UI.openSheet(edit ? '編輯紀錄' : '新增紀錄', body, foot);
+    const cat = ov.querySelector('#rf-cat');
+    // 說明沒改就不覆寫：n 存的是原文（含卡號尾碼），顯示的是清理後的版本
+    const origClean = edit ? L.cleanDesc(rec.n) : '';
+
+    const bindCat = () => {
+      cat.querySelectorAll('[data-g]').forEach(el => el.addEventListener('click', () => {
+        if (f.g !== el.dataset.g) { f.g = el.dataset.g; f.s = ''; }
+        cat.innerHTML = catHtml(); bindCat();
+      }));
+      cat.querySelectorAll('[data-s]').forEach(el => el.addEventListener('click', () => { f.s = el.dataset.s; cat.innerHTML = catHtml(); bindCat(); }));
+    };
+    bindCat();
+    ov.querySelectorAll('#rf-kind .seg-btn').forEach(b => b.addEventListener('click', () => {
+      f.k = b.dataset.v; f.s = f.k === 'exp' && grpOf(f.g) && grpOf(f.g).subs.includes(f.s) ? f.s : '';
+      ov.querySelectorAll('#rf-kind .seg-btn').forEach(x => x.classList.toggle('active', x === b));
+      cat.innerHTML = catHtml(); bindCat();
+    }));
+    ov.querySelector('#rf-cancel').addEventListener('click', UI.closeSheet);
+    const err = m => UI.toast(m, 'error');
+
+    ov.querySelector('#rf-save').addEventListener('click', () => {
+      const raw = ov.querySelector('#rf-a').value.trim(), a = raw === '' ? null : Number(raw);
+      const d = ov.querySelector('#rf-d').value;
+      const needA = !(foreign && f.k === 'x');
+      if ((needA || raw !== '') && !(a !== null && Number.isInteger(a) && a > 0)) return err(foreign ? '請填換算成台幣的金額（正整數）' : '金額要是大於 0 的整數');
+      if (f.k === 'exp' && (!f.g || !f.s)) return err('請選大類和細項');
+      if (f.k === 'inc' && !f.s) return err('請選收入類型');
+      if (!d) return err('請選日期');
+      const n0 = ov.querySelector('#rf-n').value.trim(), ac = ov.querySelector('#rf-ac').value.trim(), memo = ov.querySelector('#rf-m').value.trim();
+      const g = f.k === 'exp' ? f.g : null, s = f.k === 'x' ? '已排除' : f.s;
+      if (!edit) {
+        const r = L.addManual({ d, a, k: f.k, g, s, n: n0, ac, memo: memo || undefined });
+        if (!r) return err('儲存失敗');
+        UI.closeSheet(); UI.toast('已新增', 'success'); redraw();
+        return;
+      }
+      const patch = { d, n: n0 === origClean ? rec.n : n0, ac, rv: 0 };
+      if (a !== null) patch.a = a;
+      if (memo || rec.memo !== undefined) patch.memo = memo;
+      // 只有種類或細項真的改了才帶 k/g/s：沒動過的匯入紀錄要維持 by:'map'，之後仍跟著對應表走
+      const changed = f.k !== rec.k || (f.k === 'exp' && (g !== (rec.g || null) || s !== rec.s)) || (f.k === 'inc' && s !== rec.s);
+      if (changed) { patch.k = f.k; patch.g = g; patch.s = s; }
+      if (!L.updateRecord(rec.id, patch)) return err('儲存失敗');
+      UI.closeSheet(); UI.toast('已儲存', 'success'); redraw();
+    });
+    const del = ov.querySelector('#rf-del');
+    if (del) del.addEventListener('click', () => {
+      UI.confirmDialog('要刪除這筆紀錄嗎？刪除後無法復原。', () => {
+        if (!L.deleteRecord(rec.id)) return UI.toast('刪除失敗', 'error');
+        UI.toast('已刪除', 'success'); redraw();
+      }, '刪除');
+    });
+  }
+
+  function openAddMenu() {
+    V().openChooser('記帳', [{ v: 'new', label: '新增紀錄' }, { v: 'imp', label: '匯入 Moneybook 明細' }], null, v => {
+      if (v === 'new') openRecordForm(null);
+      else if (App.ViewsLedger.openImport) App.ViewsLedger.openImport();
+      else UI.toast('匯入在下一版提供', 'info');
+    });
+  }
+
   function yearPageHtml(ym) {
     return topbar('‹ 記帳', '年度收支比較', '') + `<div class="card"><div class="empty" style="padding:24px 8px">年度收支比較在下一版提供</div></div>`;
   }
@@ -182,7 +366,8 @@ App.ViewsLedger = (function () {
     const old = root.querySelector('.page-full'), top = keep && old ? old.scrollTop : 0;
     const state = L.getState(), cov = L.coverage(state);
     if (!state.tx.length || !cov.through) {
-      root.innerHTML = `<div class="page"><div class="page-full"><div class="empty" style="padding:48px 16px">還沒有記帳資料<br><span style="font-size:13px">之後可以在這裡匯入 Moneybook 明細</span></div></div></div>`;
+      root.innerHTML = `<div class="page"><div class="page-full"><div class="empty" style="padding:48px 16px">還沒有記帳資料<br><span style="font-size:13px">按右下角的 ＋ 新增或匯入 Moneybook 明細</span></div></div>${V().fabHtml('lg-add', '新增')}</div>`;
+      bindCommon(root);
       return;
     }
     if (!lv.ym || !L.monthHasData(lv.ym, cov)) lv.ym = cov.through.slice(0, 7);
@@ -191,7 +376,8 @@ App.ViewsLedger = (function () {
     if (page && page.type === 'year') body = yearPageHtml(ym);
     else if (page && (page.type === 'group' || page.type === 'sub')) body = scopePageHtml(ym, ctx, cov);
     else body = overviewHtml(ym, ctx, cov);
-    root.innerHTML = `<div class="page"><div class="page-full">${body}</div></div>`;
+    const fab = !page ? V().fabHtml('lg-add', '新增') : '';   // 內頁不放 ＋
+    root.innerHTML = `<div class="page"><div class="page-full">${body}</div>${fab}</div>`;
     const full = root.querySelector('.page-full');
     if (top) full.scrollTop = top;
 
@@ -202,7 +388,26 @@ App.ViewsLedger = (function () {
       App.Charts.stackedMonths(chart, o);
     }
     bind(root);
+    bindCommon(root);
+    bindRes(root);
     V().maskAmounts(root);
+  }
+
+  // ＋ 鈕、搜尋框、漏斗、每一列的點擊（開編輯面板）
+  function bindCommon(root) {
+    const add = root.querySelector('#lg-add');
+    if (add) add.addEventListener('click', openAddMenu);
+    const fn = root.querySelector('#lg-funnel');
+    if (fn) fn.addEventListener('click', () => openFilter(root));
+    const q = root.querySelector('#lg-search');
+    if (q) q.addEventListener('input', () => { lv.q = q.value; refreshRes(root); });
+    root.addEventListener('click', onRowClick);
+  }
+  function onRowClick(e) {
+    const row = e.target.closest && e.target.closest('.tx-row[data-rid]');
+    if (!row) return;
+    const rec = L.getState().tx.find(r => r.id === row.dataset.rid);
+    if (rec) openRecordForm(rec);
   }
 
   function bind(root) {
@@ -227,9 +432,11 @@ App.ViewsLedger = (function () {
   }
 
   function render(root) {
+    if (lv.root && lv.root !== root) lv.root.removeEventListener('click', onRowClick);
+    lv.root = root;
     if (!lv.ym) lv.ym = thruYm();
     draw(root, false);
   }
 
-  return { render, reset };
+  return { render, reset, openRecordForm };
 })();
