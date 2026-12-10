@@ -25,13 +25,13 @@ App.ViewsLedger = (function () {
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
   const PAGE = 300;   // 明細一次畫這麼多列，「顯示更多」每次再加這麼多，免得一次塞幾千個節點
   const lv = { tab: 'overview', year: null, sort: 'date', page: null, onlyPending: false,
-    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE, month: null, mcats: null };
+    q: '', fg: '', kinds: ['exp', 'inc'], fac: '', root: null, n: PAGE, month: null, mcats: null, micats: null, mkind: 'exp' };
 
-  function reset() { clearImp(); lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; lv.month = null; lv.mcats = null; }
+  function reset() { clearImp(); lv.mkind = 'exp'; lv.page = null; lv.tab = 'overview'; lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.year = null; lv.sort = 'date'; lv.n = PAGE; lv.month = null; lv.mcats = null; lv.micats = null; }
 
   function openYear(year) {
     lv.page = { type: 'year' }; lv.year = year; lv.tab = 'overview'; lv.n = PAGE;
-    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.month = null; lv.mcats = null;
+    lv.onlyPending = false; lv.q = ''; lv.fg = ''; lv.kinds = ['exp', 'inc']; lv.fac = ''; lv.month = null; lv.mcats = null; lv.micats = null;
   }
 
   const mdOf = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
@@ -129,11 +129,8 @@ App.ViewsLedger = (function () {
   const ALL_CATS = () => [...L.GROUPS.map(g => g.id), NONE];
   // 每月支出的分類鈕：四大類，有未分類金額時多一顆；至少一顆被選
   const visCats = r => ALL_CATS().filter(g => g !== NONE || (r && r.byGroup[NONE] > 0));
-  const selCats = r => {
-    const vis = visCats(r), on = vis.filter(g => (lv.mcats || ALL_CATS()).includes(g));
-    return on.length ? on : vis;
-  };
   const INC_P = [100, 60, 35, 20];
+  const incColor = i => `color-mix(in srgb, var(--c-inc) ${INC_P[Math.min(i, INC_P.length - 1)]}%, var(--card))`;
   const pctStr = (v, total) => { const p = total ? Math.round(v / total * 100) : 0; return (p === 0 && v > 0 ? '<1' : p) + '%'; };
 
   // 收入：同色相由深到淺，占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」
@@ -148,7 +145,7 @@ App.ViewsLedger = (function () {
   function incomeCardHtml(r) {
     const { items, total } = incomeItems(r);
     if (!items.length) return '';
-    const color = i => `color-mix(in srgb, var(--c-inc) ${INC_P[Math.min(i, INC_P.length - 1)]}%, var(--card))`;
+    const color = incColor;
     const bar = items.map((x, i) => `<span style="flex:${x.value};background:${color(i)}"></span>`).join('');
     const legend = items.map((x, i) => `<span class="lg-leg"><i style="background:${color(i)}"></i>${esc(x.name)} <span class="pv">${wanStr(x.value)}</span> ${pctStr(x.value, total)}</span>`).join('');
     return `<div class="card lg-incbar"><div class="card-h"><span class="card-t">收入</span></div><div class="lg-incbar-bar">${bar}</div><div class="lg-incbar-leg">${legend}</div></div>`;
@@ -163,23 +160,43 @@ App.ViewsLedger = (function () {
     return `<div class="card lg-pie"><div class="lg-donut">${donut}<div class="lg-donut-c"><small>支出</small><b><span class="pv">${wanStr(r.exp)}</span></b></div></div><div class="lg-pie-leg">${rows}</div></div>`;
   }
 
-  // 每月支出：12 個月，只有「算進這一年」的月份有資料
+  // 每月圖的系列：支出＝大類（可複選）；收入＝收入卡的那幾段。至少一個被選
+  function monthSeries(m) {
+    const inc = lv.mkind === 'inc';
+    const all = inc ? incomeItems(m.r).items.map((x, i) => ({ id: x.name, name: x.name, color: incColor(i) }))
+      : visCats(m.r).map(g => ({ id: g, name: groupInfo(g).name, color: groupInfo(g).color }));
+    const sel = inc ? lv.micats : lv.mcats, on = all.filter(x => !sel || sel.includes(x.id));
+    return { inc, all, on: on.length ? on : all };
+  }
+  // 每月支出／收入：12 個月，只有「算進這一年」的月份有資料
   function monthData(m) {
-    const cats = selCats(m.r);
+    const sr = monthSeries(m), C = App.Calc, named = sr.all.map(x => x.id).filter(id => id !== '其他');
     let total = 0;
     const months = Array.from({ length: 12 }, (_, i) => {
       const ym = `${m.sel}-${pad2(i + 1)}`, label = String(i + 1);
       if (i + 1 > m.endMonth || !L.monthComplete(ym, m.cov)) return { ym, label, values: null };
-      const by = L.monthSummary(m.tx, ym).byGroup, values = cats.map(g => by[g] || 0);
+      const sum = L.monthSummary(m.tx, ym);
+      let by = sum.byGroup;
+      if (sr.inc) {
+        // 股息取自投資的現金股利；沒有單獨成段的類型都算進「其他」
+        by = Object.assign({}, sum.byInc);
+        const end = `${ym}-${pad2(new Date(Date.UTC(m.sel, i + 1, 0)).getUTCDate())}`;
+        const div = C && C.dividendsBetween ? C.dividendsBetween(`${ym}-01`, end).total : 0;
+        if (div) by['股息'] = (by['股息'] || 0) + div;
+        const all = Object.keys(by).reduce((a, k) => a + by[k], 0);
+        by['其他'] = all - named.reduce((a, id) => a + (by[id] || 0), 0);
+      }
+      const values = sr.on.map(x => by[x.id] || 0);
       total += values.reduce((a, b) => a + b, 0);
       return { ym, label, values };
     });
-    return { cats, months, total };
+    return { sr, months, total };
   }
   function monthsCardHtml(m) {
-    const { cats, total } = monthData(m);
-    const chips = visCats(m.r).map(g => { const gi = groupInfo(g); return `<button class="chip${cats.includes(g) ? ' active' : ''}" data-act="mcat" data-g="${g}" style="--gc:${gi.color}"><i class="dot"></i>${esc(gi.name)}</button>`; }).join('');
-    return `<div class="card lg-months"><div class="card-h"><span class="card-t">每月支出</span><span class="lg-mtotal">合計 <span class="pv">${wanStr(total)}</span></span></div><div class="lg-mcats">${chips}</div><div id="lg-mchart"></div></div>`;
+    const { sr, total } = monthData(m);
+    const chips = sr.all.map(x => `<button class="chip${sr.on.includes(x) ? ' active' : ''}" data-act="mcat" data-g="${esc(x.id)}" style="--gc:${x.color}"><i class="dot"></i>${esc(x.name)}</button>`).join('');
+    const kind = `<span class="seg lg-mkind">${[['exp', '每月支出'], ['inc', '每月收入']].map(([v, t]) => `<button class="seg-btn${(sr.inc ? 'inc' : 'exp') === v ? ' active' : ''}" data-act="mkind" data-v="${v}">${t}</button>`).join('')}</span>`;
+    return `<div class="card lg-months"><div class="card-h">${kind}<span class="lg-mtotal">合計 <span class="pv">${wanStr(total)}</span></span></div><div class="lg-mcats">${chips}</div><div id="lg-mchart"></div></div>`;
   }
 
   function yearPageHtml(m) {
@@ -225,7 +242,7 @@ App.ViewsLedger = (function () {
     const mel = root.querySelector('#lg-mchart');
     if (mel && App.Charts.stackedMonths && m.r) {
       const d = monthData(m);
-      App.Charts.stackedMonths(mel, { months: d.months, colors: d.cats.map(g => groupInfo(g).color), allOn: true, height: Math.max(120, mel.clientHeight),
+      App.Charts.stackedMonths(mel, { months: d.months, colors: d.sr.on.map(x => x.color), allOn: true, height: Math.max(120, mel.clientHeight),
         onPick: ym => { const x = d.months.find(k => k.ym === ym); if (!x || !x.values) return; lv.tab = 'list'; lv.month = ym.slice(5, 7); lv.n = PAGE; draw(root, false); } });
     }
     const el = root.querySelector('#ly-chart');
@@ -237,7 +254,7 @@ App.ViewsLedger = (function () {
     } else if (m.r && App.Charts.yearBars) {
       const page = lv.page;
       const years = m.ys.map((y, i) => ({ year: y, label: String(y), value: scopeVal(m.rows[i], page) }));
-      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
+      App.Charts.yearBars(el, { years, color: groupInfo(page.g).color, selected: m.sel, onPick: y => { if (y !== lv.year) { lv.month = null; lv.mcats = null; lv.micats = null; } lv.year = y; lv.n = PAGE; draw(root, true); } });
     }
   }
 
@@ -723,10 +740,12 @@ App.ViewsLedger = (function () {
       if (a === 'year') openYear(+d.year);
       else if (a === 'home') { lv.page = null; lv.n = PAGE; }
       else if (a === 'mcat') {
-        const m = model(), on = selCats(m.r);
+        const sr = monthSeries(model()), on = sr.on.map(x => x.id);
         if (on.includes(d.g) && on.length === 1) return;
-        lv.mcats = on.includes(d.g) ? on.filter(g => g !== d.g) : [...on, d.g];
+        const next = on.includes(d.g) ? on.filter(g => g !== d.g) : [...on, d.g];
+        if (sr.inc) lv.micats = next; else lv.mcats = next;
       }
+      else if (a === 'mkind') { lv.mkind = d.v === 'inc' ? 'inc' : 'exp'; }
       else if (a === 'month') {
         const ym = new Set(L.getState().tx.filter(t => yearOf(t, lv.year)).map(t => t.d.slice(5, 7)));
         V().openChooser('月份', [{ v: '', label: '全年' }, ...[...ym].sort().reverse().map(k => ({ v: k, label: +k + '月' }))], lv.month || '', v => { lv.month = v || null; lv.n = PAGE; draw(root, true); });

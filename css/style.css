@@ -1070,6 +1070,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-fit > .lg-months { flex: 1; min-height: 170px; display: flex; flex-direction: column; padding: 12px; }
 .lg-months .card-h { flex: none; margin-bottom: 6px; }
 .lg-mtotal { font-size: 12px; color: var(--sub); }
+.lg-mkind .seg-btn { padding: 4px 10px; font-size: 12.5px; }
 .lg-mtotal .pv { color: var(--text); font-weight: 700; }
 .lg-mcats { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }
 .lg-mcats::-webkit-scrollbar { display: none; }

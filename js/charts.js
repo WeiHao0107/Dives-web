@@ -671,7 +671,7 @@ App.Charts = (function () {
 
   // 每月堆疊長條。months：12 格，values 為 null 的月份只留 x 軸標籤
   function stackedMonths(container, opts) {
-    const W = 319, H = typeof opts.height === 'number' ? opts.height : 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 15, gap = 2;
+    const W = 319, H = typeof opts.height === 'number' ? opts.height : 178, T = 14, B = 20, L = 30, ph = H - T - B, bw = 18, gap = 2;
     const months = opts.months || [], colors = opts.colors || [], pct = opts.mode === 'pct';
     const slot = (W - L) / Math.max(months.length, 1);
     const totals = months.map(m => m.values ? m.values.reduce((a, b) => a + b, 0) : 0);

@@ -369,3 +369,26 @@ test('yearPairs：推估部分淡色、只標選取年份、有推估才出現�
   App.Charts.yearPairs(c, { years: [years[0]], selected: 2025, onPick() {} });
   assert.doesNotMatch(c.innerHTML, /淺色＝/);
 });
+
+test('年度頁：每月圖可切換成收入，分段與收入卡相同、各自記住選取的分類', t => {
+  const state = { v: 1, map: {}, imports: [{ from: '2026-01-01', to: '2026-12-08' }], tx: [
+    { id: 's3', d: '2026-03-05', a: 100000, k: 'inc', s: '薪資', n: '薪資' },
+    { id: 's5', d: '2026-05-05', a: 100000, k: 'inc', s: '薪資', n: '薪資' },
+    { id: 'i3', d: '2026-03-21', a: 1000, k: 'inc', s: '利息', n: '利息' },
+    { id: 'e3', d: '2026-03-10', a: 30000, k: 'exp', g: 'fixed', s: '房租', n: '房租' },
+  ] };
+  const { root, mchart, click } = ledgerView(t, state, [{ symbol: '2330', date: '2026-05-20', amount: 20000 }]);
+  click('year', 'year', '2026');
+  assert.equal(mtotal(root.innerHTML), '3.0萬');
+  click('mkind', 'v', 'inc');
+  assert.equal(mtotal(root.innerHTML), '22.1萬');
+  assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="([^"]+)"/g)].map(x => x[1]), ['薪資', '股息', '其他']);
+  assert.match(mchart.innerHTML, /color-mix\(in srgb, var\(--c-inc\) 100%/);
+  click('mcat', 'g', '薪資');
+  assert.equal(mtotal(root.innerHTML), '2.1萬');
+  click('mkind', 'v', 'exp');
+  assert.equal(mtotal(root.innerHTML), '3.0萬');
+  assert.match(root.innerHTML, /data-act="mcat" data-g="fixed"/);
+  click('mkind', 'v', 'inc');
+  assert.equal(mtotal(root.innerHTML), '2.1萬');
+});
