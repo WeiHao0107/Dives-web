@@ -201,7 +201,8 @@ App.Csv = (function () {
       });
       if (rec.rv === undefined) rec.rv = 0;
       return rec;
-    });
+    }).filter(rec => /^\d{4}-\d{2}-\d{2}$/.test(rec.d) && ['exp', 'inc', 'x'].includes(rec.k)
+      && (rec.a === null ? !!rec.cur : Number.isFinite(rec.a) && rec.a >= 0));   // 壞列（日期、種類、金額不合法）不還原，避免毒掉統計
     const map = {};
     for (const r of body('LEDGER_MAP', 'mb')) {
       if (!r[0] || !r[1]) continue;
@@ -534,16 +535,17 @@ App.Csv = (function () {
     }
 
     // ── 記帳（有任一記帳分段才整份取代；一次寫入）──
-    let ledgerCount = 0;
+    let ledgerCount = 0, ledgerFailed = false;
     if (hasLedger) {
       const state = parseLedgerSections(split.ledger);
       if (S.setLedger(state)) { App.Sync && App.Sync.markDirty('ledger'); ledgerCount = state.tx.length; }
+      else ledgerFailed = true;
     }
 
     // 手續費防呆（SPEC I7）：異常手續費會毒掉成本與報表，回報給呼叫端警告
     const feeWarnSymbols = [...new Set(App.Calc.findAbsurdFees(txOut).map(b => b.symbol))];
 
-    return { ok: true, txCount: txOut.length, snapCount: snaps.length, divCount, planCount, futCount, feeWarnSymbols, ledgerCount };
+    return { ok: true, txCount: txOut.length, snapCount: snaps.length, divCount, planCount, futCount, feeWarnSymbols, ledgerCount, ...(ledgerFailed ? { ledgerFailed: true } : {}) };
   }
 
   return { exportCsv, importCsv };

@@ -12,9 +12,9 @@ const one = (o, map) => L.classify(L.parseMoneybook(csv(o), 'x.csv').rows[0], ma
 const C = (mb, amt) => { const c = one({ mb, amt }); return [c.k, c.g, c.s, c.rv]; };
 
 test('parseMoneybook：BOM、日期、金額、帳戶；身分證不外流', () => {
-  const r = L.parseMoneybook(csv({ mb: '交通', n: '加油站', amt: '-88.00', d: '2025/12/31' }), 'Moneybook_明細_20261208_1.csv');
+  const r = L.parseMoneybook(csv({ mb: '交通', n: '加油站', amt: '-88.00', d: '2025/12/31' }), 'Moneybook_明細_20260105_1.csv');
   assert.deepEqual(r.rows[0], { d: '2025-12-31', amt: -88, cur: 'TWD', n: '加油站', ac: 'A銀 信用卡', mb: '交通', excl: false });
-  assert.deepEqual([r.from, r.to, r.bad], ['2025-12-31', '2026-12-08', 0]);
+  assert.deepEqual([r.from, r.to, r.bad], ['2025-12-31', '2026-01-05', 0]);
   assert.ok(!JSON.stringify(r).includes('A123'));
 });
 test('parseMoneybook：檔名沒有日期 → to 用最大消費日', () => {
@@ -140,4 +140,12 @@ test('cleanDesc：只去除明確的結尾卡號雜訊，保留一般說明', ()
   assert.equal(L.cleanDesc('店名 - 分店 12'), '店名 - 分店 12');
   assert.equal(L.cleanDesc('卡號尾碼活動 - 餐點'), '卡號尾碼活動 - 餐點');
   assert.equal(L.cleanDesc(''), '');
+});
+
+test('parseMoneybook：to 只在檔名日期落在最後消費日起 31 天內才採用', () => {
+  const f = '20261208';
+  const to = (d, name) => L.parseMoneybook(csv({ mb: '飲食', amt: '-1', d }), name || 'Moneybook_明細_' + f + '_1.csv').to;
+  assert.equal(to('2022/12/30'), '2022-12-30');                    // 今天匯出舊區間：不能讓中間月份看起來「有涵蓋、零花費」
+  assert.equal(to('2026/12/07'), '2026-12-08');
+  assert.equal(to('2026/12/20'), '2026-12-20');                    // 檔名日期早於最後一筆（改過檔名）→ 不能藏住紀錄
 });

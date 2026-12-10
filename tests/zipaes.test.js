@@ -21,3 +21,8 @@ test('extract：解出的明細能解析成 60 筆', async () => {
   const text = new TextDecoder().decode(await App.ZipAes.extract(bytes, 'Moneybook_明細_20260105_1.csv', 'test1234'));
   assert.equal(App.Ledger.parseMoneybook(text, 'Moneybook_明細_20260105_1.csv').rows.length, 60);
 });
+test('extract：宣告的解壓後大小超過 64 MB → unsupported', async () => {
+  const big = bytes.slice(), dv = new DataView(big.buffer);
+  for (let p = 0; p + 46 < big.length; p++) if (dv.getUint32(p, true) === 0x02014b50) dv.setUint32(p + 24, 65 * 1024 * 1024, true);
+  await assert.rejects(App.ZipAes.extract(big, 'Moneybook_明細_20260105_1.csv', 'test1234'), /unsupported/);
+});

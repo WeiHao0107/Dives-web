@@ -33,10 +33,13 @@ App.ViewsLedger = (function () {
   const monthNum = ym => +ym.slice(5, 7);
   const mdOf = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
 
+  // 大類 id 會進 style 屬性；只有四個已知值才組成 CSS 變數，其餘（含被竄改的備份資料）一律用未分類色
+  const gvar = g => ['fixed', 'daily', 'quality', 'special'].includes(g) ? `var(--g-${g})` : 'var(--chev)';
+
   function groupInfo(g) {
     if (g === NONE) return { id: NONE, name: L.UNCAT, color: 'var(--chev)' };
     const x = L.GROUPS.find(k => k.id === g);
-    return { id: g, name: x ? x.name : g, color: `var(--g-${g})` };
+    return { id: g, name: x ? x.name : g, color: gvar(g) };
   }
 
   // 漲跌文字：上期為 0 顯示「上月無」；紅漲綠跌沿用 UI.pnlColor
@@ -65,7 +68,7 @@ App.ViewsLedger = (function () {
   // 每列都可點（data-rid）開編輯面板；收入加 ＋ 與漲色，不計入灰掉、第二行放原因
   function txRow(t) {
     const isX = t.k === 'x', isInc = t.k === 'inc';
-    const gc = isInc ? 'var(--c-inc)' : t.g ? `var(--g-${t.g})` : 'var(--chev)';
+    const gc = isInc ? 'var(--c-inc)' : gvar(t.g);
     const meta = [t.s, t.ac, mdOf(t.d)].filter(Boolean).map(esc).join(' · ');
     const tile = isX ? '不計' : (SHORT[t.s] || String(t.s || '').slice(0, 2));
     const amt = t.a === null || t.a === undefined ? (t.cur ? esc(t.cur + ' ' + t.fa) : '—') : fmt(t.a);
@@ -203,7 +206,7 @@ App.ViewsLedger = (function () {
     rows = rows.slice().sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : (b.a || 0) - (a.a || 0));
     const cut = rows.length > MAX_ROWS;
     if (cut) rows = rows.slice(0, MAX_ROWS);
-    const chips = `<div class="chips"><button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${base.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:var(--g-${g.id})"></i>${esc(g.name)}</button>`).join('')}</div>`;
+    const chips = `<div class="chips"><button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${base.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}</div>`;
     const scope = all ? `<div class="scope-line">${lv.q.trim() ? '搜尋全部月份' : '全部月份的待確認'}</div>` : '';
     const days = [];
     rows.forEach(t => { const last = days[days.length - 1]; if (last && last.d === t.d) last.list.push(t); else days.push({ d: t.d, list: [t] }); });
@@ -281,8 +284,8 @@ App.ViewsLedger = (function () {
       if (f.k === 'x') return '<div class="fld-l">不計入的紀錄不分類，也不會算進收支</div>';
       if (f.k === 'inc') return `<div class="fld-l">收入類型</div><div class="ssel" style="--gc:var(--c-inc)">${L.INCOME_TYPES.map(s => span('data-s', s, s, f.s === s)).join('')}</div>`;
       const g = grpOf(f.g);
-      return `<div class="fld-l">大類</div><div class="gsel">${L.GROUPS.map(x => span('data-g', x.id, x.name, f.g === x.id, `var(--g-${x.id})`)).join('')}</div>`
-        + (g ? `<div class="fld-l">細項</div><div class="ssel" style="--gc:var(--g-${g.id})">${g.subs.map(s => span('data-s', s, s, f.s === s)).join('')}</div>` : '');
+      return `<div class="fld-l">大類</div><div class="gsel">${L.GROUPS.map(x => span('data-g', x.id, x.name, f.g === x.id, gvar(x.id))).join('')}</div>`
+        + (g ? `<div class="fld-l">細項</div><div class="ssel" style="--gc:${gvar(g.id)}">${g.subs.map(s => span('data-s', s, s, f.s === s)).join('')}</div>` : '');
     };
     const val = (v) => esc(v === undefined || v === null ? '' : v);
     const body = `${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}
@@ -342,9 +345,11 @@ App.ViewsLedger = (function () {
     });
     const del = ov.querySelector('#rf-del');
     if (del) del.addEventListener('click', () => {
-      UI.confirmDialog('要刪除這筆紀錄嗎？刪除後無法復原。', () => {
+      // 匯入的紀錄只改成不計入（保留雜湊），否則下次重匯又會跑回來
+      const imported = rec.src === 'mb';
+      UI.confirmDialog(imported ? '這筆是從 Moneybook 匯入的，刪除後會改成「不計入」保留下來，之後重新匯入才不會又跑出來。確定嗎？' : '要刪除這筆紀錄嗎？刪除後無法復原。', () => {
         if (!L.deleteRecord(rec.id)) return UI.toast('刪除失敗', 'error');
-        UI.toast('已刪除', 'success'); redraw();
+        UI.toast(imported ? '已改成不計入' : '已刪除', 'success'); redraw();
       }, '刪除');
     });
   }
@@ -409,7 +414,7 @@ App.ViewsLedger = (function () {
       return `<div class="yt-row ${cls}"><span>${lab}</span>${cells(get, kind)}${yy}</div>`;
     };
     const incRows = L.INCOME_TYPES.filter(t => rows.some(x => (x.byInc[t] || 0) > 0)).map(t => line('sub', esc(t), x => x.byInc[t] || 0)).join('');
-    const grpRows = L.GROUPS.map(g => line('', `<i style="background:var(--g-${g.id})"></i>${esc(g.name)}`, x => x.byGroup[g.id] || 0)).join('');
+    const grpRows = L.GROUPS.map(g => line('', `<i style="background:${gvar(g.id)}"></i>${esc(g.name)}`, x => x.byGroup[g.id] || 0)).join('');
     const noneRow = rows.some(x => (x.byGroup[NONE] || 0) > 0) ? line('', `<i style="background:var(--chev)"></i>${esc(L.UNCAT)}`, x => x.byGroup[NONE] || 0) : '';
     const head = rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${ys[i]}${x.incomplete ? '<small class="yt-bad">資料不完整</small>' : ''}</span>`).join('');
     html += `<div class="card pad0 yt${multi ? '' : ' no-yoy'}${ys.length > 3 ? ' yt-tight' : ''}" style="--n:${ys.length}"><div class="yt-row h"><span>單位：萬</span>${head}${multi ? '<span>年增</span>' : ''}</div>`
@@ -489,7 +494,7 @@ App.ViewsLedger = (function () {
   function openMapPicker(mb, onDone) {
     const st = L.getState(), cur = L.resolveMap(mb, st.map);
     const sp = (attrs, label, on, gc) => `<span ${attrs} class="${on ? 'on' : ''}" style="--gc:${gc}" role="button" tabindex="0">${esc(label)}</span>`;
-    const body = `<div>${L.GROUPS.map(g => `<div class="fld-l" style="margin-top:${g === L.GROUPS[0] ? 0 : 14}px">${esc(g.name)}</div><div class="ssel">${g.subs.map(s => sp(`data-k="exp" data-g="${g.id}" data-s="${esc(s)}"`, s, cur && cur.k === 'exp' && cur.g === g.id && cur.s === s, `var(--g-${g.id})`)).join('')}</div>`).join('')}
+    const body = `<div>${L.GROUPS.map(g => `<div class="fld-l" style="margin-top:${g === L.GROUPS[0] ? 0 : 14}px">${esc(g.name)}</div><div class="ssel">${g.subs.map(s => sp(`data-k="exp" data-g="${g.id}" data-s="${esc(s)}"`, s, cur && cur.k === 'exp' && cur.g === g.id && cur.s === s, gvar(g.id))).join('')}</div>`).join('')}
       <div class="fld-l">收入</div><div class="ssel">${L.INCOME_TYPES.map(s => sp(`data-k="inc" data-s="${esc(s)}"`, s, cur && cur.k === 'inc' && cur.s === s, 'var(--c-inc)')).join('')}</div>
       <div class="fld-l">其他</div><div class="ssel">${sp('data-k="x"', '不計入', cur && cur.k === 'x', 'var(--chev)')}</div></div>`;
     const foot = hasOwn(st.map, mb) ? '<button class="btn btn-ghost" id="mp-reset">還原預設</button>' : '';
@@ -635,8 +640,8 @@ App.ViewsLedger = (function () {
     root.innerHTML = `<div class="page-full">${html}</div>`;
     V().maskAmounts(root);
     root.querySelector('.gd-back').addEventListener('click', onBack);
-    root.querySelector('#lgs-import').addEventListener('click', () => { App.switchTab('ledger'); openImport(); });
-    root.querySelector('#lgs-map').addEventListener('click', () => { App.switchTab('ledger'); openMapping(); });
+    root.querySelector('#lgs-import').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openImport(); });
+    root.querySelector('#lgs-map').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openMapping(); });
     root.querySelector('#lgs-clear').addEventListener('click', () => {
       UI.confirmDialog('要清除全部記帳資料嗎？紀錄、分類對應、匯入紀錄都會被刪除。', () => {
         UI.confirmDialog('再確認一次：清除後無法復原，確定要刪除全部記帳資料嗎？', () => {

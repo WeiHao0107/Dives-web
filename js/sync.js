@@ -142,11 +142,16 @@ App.Sync = (function () {
   }
   async function writeRemote(id, doc = PORTFOLIO) {
     const ts = Math.max(Date.now(), (lastRemote(doc) || 0) + 1);
-    const content = JSON.stringify({ app: doc.app, version: 1, updatedAt: ts, data: doc.getData() });
+    const sent = doc.getData();
+    const content = JSON.stringify({ app: doc.app, version: 1, updatedAt: ts, data: sent });
     const files = {}; files[doc.filename] = { content };
     if (id) await gh('/gists/' + id, { method: 'PATCH', body: { files } });
     else { const g = await gh('/gists', { method: 'POST', body: { description: 'Dives 投資追蹤同步資料', public: false, files } }); setGistId(g.id); }
-    setLastRemote(ts, doc); setLocalTs(ts, doc); setDirty(false, doc);
+    setLastRemote(ts, doc); setLocalTs(ts, doc);
+    // 記帳上傳途中又被編輯：這次上傳不含新改的內容，要保持 dirty 並再排一次
+    let edited = false;
+    if (doc === LEDGER) { try { edited = doc.getData() !== sent; } catch (e) { edited = false; } }
+    if (edited) { setDirty(true, doc); schedulePush(); } else setDirty(false, doc);
     return ts;
   }
   function applyRemote(remote, doc = PORTFOLIO) {
@@ -163,6 +168,15 @@ App.Sync = (function () {
   }
 
   async function syncDocument(id, remote, doc) {
+    // 記帳第一次同步：這台裝置從沒同步過、兩邊卻都有資料 → 不靠各裝置時鐘比新舊
+    if (doc === LEDGER && remote && lastRemote(doc) == null && doc.hasLocal()) {
+      if (doc.getData() === remote.data) {
+        setLastRemote(remote.updatedAt || 0, doc); setLocalTs(remote.updatedAt || 0, doc); setDirty(false, doc);
+        return { changed: false, conflict: false, id };
+      }
+      keepConflict(remote, doc);
+      return { changed: true, conflict: true, id };
+    }
     const act = decide({ remoteTs: remote ? (remote.updatedAt || 0) : null, last: lastRemote(doc), dirty: isDirty(doc), localTs: localTs(doc), hasLocal: doc.hasLocal() });
     let changed = false, conflict = false;
     if (act === 'apply') { applyRemote(remote, doc); changed = true; }

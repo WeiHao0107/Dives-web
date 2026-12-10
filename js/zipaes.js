@@ -54,11 +54,25 @@ App.ZipAes = (function () {
     return entries(bytes).map(f => ({ name: f.name, encrypted: f.encrypted, method: f.aes ? f.aes.method : f.method, size: f.size }));
   }
 
-  async function inflate(data) {
+  // 宣告大小上限 64 MB；實際解出超過宣告大小 + 1 KB 就中止（壓縮炸彈）
+  const MAX_SIZE = 64 * 1024 * 1024;
+  async function inflate(data, limit) {
     const ds = new DecompressionStream('deflate-raw');
     const w = ds.writable.getWriter();
     w.write(data).catch(() => {}); w.close().catch(() => {});
-    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    const reader = ds.readable.getReader(), chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) { reader.cancel().catch(() => {}); throw fail('unsupported'); }
+      chunks.push(value);
+    }
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
   }
 
   // AES-CTR，計數器是 16 位元組「小端」從 1 開始；WebCrypto 是大端，所以一次只加密一個區塊
@@ -83,7 +97,7 @@ App.ZipAes = (function () {
 
   async function extract(bytes, name, password) {
     const ent = entries(bytes).find(f => f.name === name);
-    if (!ent) throw fail('unsupported');
+    if (!ent || ent.size > MAX_SIZE) throw fail('unsupported');
     if (ent.offset + 30 > bytes.length || u32(bytes, ent.offset) !== 0x04034b50) throw fail('unsupported');
     const start = ent.offset + 30 + u16(bytes, ent.offset + 26) + u16(bytes, ent.offset + 28);
     if (start + ent.csize > bytes.length) throw fail('unsupported');
@@ -109,7 +123,7 @@ App.ZipAes = (function () {
     } else if (method !== 0 && method !== 8) throw fail('unsupported');
 
     if (method === 0) return data.slice();
-    if (method === 8) return inflate(data);
+    if (method === 8) return inflate(data, ent.size + 1024);
     throw fail('unsupported');
   }
 

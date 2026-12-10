@@ -2669,7 +2669,7 @@ App.Views = (function () {
       UI.toast(`已修正 ${rep.fixed.length} 筆（${syms}）`, 'success'); settings(root);
     });
     on('set-seed', () => UI.confirmDialog('載入示範資料？會覆蓋你目前所有資料（可先匯出備份）。', () => { App.seedDemo(); UI.toast('已載入示範資料', 'success'); }, '載入'));
-    on('set-clear', () => UI.confirmDialog('確定清空所有交易、損益與快照？此動作無法復原。', () => { S.clearAll(); UI.toast('已清空所有資料', 'info'); App.afterDataChange([]); }, '清空'));
+    on('set-clear', () => UI.confirmDialog('確定清空所有交易、損益、快照與記帳資料？此動作無法復原。', () => { S.clearAll(); if (App.Sync) App.Sync.markDirty('ledger'); UI.toast('已清空所有資料', 'info'); App.afterDataChange([]); }, '清空'));
   }
 
   // ── 設定子頁：雲端同步 ──

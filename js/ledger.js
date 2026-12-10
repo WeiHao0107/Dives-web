@@ -121,7 +121,10 @@ App.Ledger = (function () {
     }
     const stamp = /Moneybook_明細_(\d{4})(\d{2})(\d{2})(?=_|\.|$)/.exec(fileName || '');
     const exported = stamp && parseDate(stamp[1] + '/' + stamp[2] + '/' + stamp[3]);
-    return { rows, from, to: exported || last, bad };
+    // 匯出日只在「最後消費日起 31 天內」才當涵蓋終點：今天匯出一份舊區間，不能讓中間幾個月看起來涵蓋了卻沒花費；
+    // 檔名日期比最後一筆還早（改過檔名）也不能把紀錄藏在涵蓋範圍外。
+    const gap = exported && last ? (Date.UTC(+exported.slice(0, 4), +exported.slice(5, 7) - 1, +exported.slice(8)) - Date.UTC(+last.slice(0, 4), +last.slice(5, 7) - 1, +last.slice(8))) / 864e5 : -1;
+    return { rows, from, to: gap >= 0 && gap <= 31 ? exported : last, bad };
   }
 
   function resolveMap(mb, userMap) {
@@ -258,7 +261,7 @@ App.Ledger = (function () {
   }
 
   function setMapping(mb, target) {
-    const state = getState();
+    const state = getState(), oldMap = { ...state.map };
     if (target === null) delete state.map[mb];
     else state.map = { ...state.map, [mb]: { ...target } };
     let changed = 0;
@@ -266,8 +269,11 @@ App.Ledger = (function () {
       if (r.mb !== mb || r.by !== 'map') continue;
       const cur = r.cur === undefined ? 'TWD' : r.cur, amount = cur === 'TWD' ? r.a : r.fa;
       // 四捨五入成 0 元仍保有原方向；此處只取分類結果，金額不跟著改寫。
-      const c = classify({ mb: r.mb, amt: r.sg * (amount || 1), cur, excl: r.k === 'x' && r.s === '已排除' }, state.map);
-      Object.assign(r, { k: c.k, g: c.g, s: c.s, rv: c.rv });
+      const row = { mb: r.mb, amt: r.sg * (amount || 1), cur, excl: r.k === 'x' && r.s === '已排除' };
+      // 「可能重複」旗標不是分類造成的（舊對應下沒有待確認）→ 重新分類後要保留
+      const dup = r.rv === 1 && classify(row, oldMap).rv === 0;
+      const c = classify(row, state.map);
+      Object.assign(r, { k: c.k, g: c.g, s: c.s, rv: dup ? 1 : c.rv });
       changed++;
     }
     return save(state) ? { ok: true, changed } : { ok: false, changed: 0 };
@@ -311,7 +317,10 @@ App.Ledger = (function () {
   function deleteRecord(id) {
     const state = getState(), index = state.tx.findIndex(r => r.id === id);
     if (index < 0) return false;
-    state.tx.splice(index, 1);
+    const record = state.tx[index];
+    // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來
+    if (record.src === 'mb') Object.assign(record, { k: 'x', g: null, s: '已刪除', by: 'user', rv: 0 });
+    else state.tx.splice(index, 1);
     return save(state);
   }
 

@@ -10,14 +10,14 @@ const line = o => ['A銀', 'A123***789', 'A銀', o.acct || '信用卡', o.mb, o.
 const csv = (...rows) => '﻿' + [HEAD, ...rows.map(line)].join('\r\n');
 
 test('匯入：預覽、寫入、重匯不重複', () => {
-  const f = { name: 'Moneybook_明細_20261208_1.csv', text: csv({ mb: '飲食', amt: '-33' }, { mb: '薪資', amt: '78000', acct: '活儲' }, { mb: '繳信用卡費', amt: '-500', acct: '活儲' }, { mb: '寵物', amt: '-70' }) };
+  const f = { name: 'Moneybook_明細_20261125_1.csv', text: csv({ mb: '飲食', amt: '-33' }, { mb: '薪資', amt: '78000', acct: '活儲' }, { mb: '繳信用卡費', amt: '-500', acct: '活儲' }, { mb: '寵物', amt: '-70' }) };
   const pv = L.previewImport([f]);
   assert.deepEqual([pv.add.length, pv.skipped, pv.bad, pv.rv], [4, 0, 0, 1]);
   assert.deepEqual(pv.counts, { exp: 2, inc: 1, x: 1 });
   assert.deepEqual(pv.cats[0], { mb: '寵物', k: 'exp', g: null, s: '未分類', n: 1, total: 70, mapped: false });
   assert.deepEqual(L.commitImport(pv), { ok: true, added: 4 });
   assert.equal(L.getState().tx.length, 4);
-  assert.deepEqual(L.getState().imports.map(i => [i.from, i.to, i.added]), [['2026-11-05', '2026-12-08', 4]]);
+  assert.deepEqual(L.getState().imports.map(i => [i.from, i.to, i.added]), [['2026-11-05', '2026-11-25', 4]]);
   const again = L.previewImport([f]);
   assert.deepEqual([again.add.length, again.skipped], [0, 4]);
 });
@@ -116,12 +116,12 @@ test('預覽不寫入：多檔去重、壞列、分類排序與各檔匯入統�
 test('匯入：另一個預覽先寫入後仍不重複，重匯可延長涵蓋範圍', () => {
   const text = csv({ mb: '飲食', amt: '-33' });
   const first = L.previewImport([{ name: 'a.csv', text }]);
-  const later = L.previewImport([{ name: 'Moneybook_明細_20261231_1.csv', text }]);
+  const later = L.previewImport([{ name: 'Moneybook_明細_20261125_1.csv', text }]);
   L.commitImport(first);
   assert.deepEqual(L.commitImport(later), { ok: true, added: 0 });
   assert.equal(L.getState().tx.length, 1);
   assert.deepEqual(L.getState().imports.map(i => [i.added, i.skipped]), [[1, 0], [0, 1]]);
-  assert.equal(L.coverage(L.getState()).through, '2026-12-31');
+  assert.equal(L.coverage(L.getState()).through, '2026-11-25');
 });
 
 test('setMapping：保留原始方向、外幣與排除旗標，未對應特殊名稱也可存', () => {
@@ -261,4 +261,28 @@ test('previewImport：分類列照對應表呈現；被排除、外幣、方向�
     { mb: '購物', k: 'exp', g: 'special', s: '購物', n: 1, total: 900, mapped: true },      // 第一筆是外幣也不影響
     { mb: '繳信用卡費', k: 'x', g: null, s: '繳信用卡費', n: 1, total: 500, mapped: true },
   ]);                                                                                         // 旅遊、飲食沒有照對應走的列 → 不列出
+});
+
+test('刪除匯入的紀錄只改成不計入，重匯不會再跑出來；手動紀錄仍真的刪除', () => {
+  const f = { name: 'a.csv', text: csv({ mb: '飲食', amt: '-33' }, { mb: '飲食', amt: '-44' }) };
+  L.commitImport(L.previewImport([f]));
+  const [a, b] = L.getState().tx;
+  assert.equal(L.deleteRecord(a.id), true);
+  assert.equal(L.getState().tx.length, 2);
+  const x = L.getState().tx.find(r => r.id === a.id);
+  assert.deepEqual([x.k, x.s, x.by, x.g, x.rv], ['x', '已刪除', 'user', null, 0]);
+  assert.equal(L.monthSummary(L.getState().tx, '2026-11').exp, b.a);
+  const again = L.previewImport([f]);
+  assert.deepEqual([again.add.length, again.skipped], [0, 2]);
+  const m = L.addManual({ d: '2026-11-06', a: 10, k: 'exp', g: 'daily', s: '飲食' });
+  assert.equal(L.deleteRecord(m.id), true);
+  assert.equal(L.getState().tx.length, 2);
+});
+test('setMapping 不清掉「可能重複」旗標', () => {
+  L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'daily', s: '飲食', n: '午餐' });
+  L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-180' }) }]));
+  const imp = () => L.getState().tx.find(r => r.src === 'mb');
+  assert.equal(imp().rv, 1);
+  L.setMapping('飲食', { k: 'exp', g: 'daily', s: '家用採購' });
+  assert.deepEqual([imp().s, imp().rv], ['家用採購', 1]);
 });

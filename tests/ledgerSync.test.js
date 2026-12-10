@@ -237,7 +237,8 @@ test('enable 重設記帳 remoteTs；disable 清除記帳同步狀態而保留�
   localStorage.setItem('dives_sync_ledger_local_ts', String(remote.updatedAt + 1000));
   localStorage.setItem('dives_sync_ledger_remote_ts', String(remote.updatedAt));
   await Sy.enable('tok');
-  assert.equal(JSON.parse(doc().data).tx[0].n, '本機較新');
+  assert.equal(JSON.parse(doc().data).tx[0].n, 'A');               // 第一次同步（remoteTs 已重設）兩邊不同 → 不靠時鐘，採用雲端、本機另存
+  assert.ok(Sy.conflictInfo('ledger'));
   const data = localStorage.getItem('dives_ledger');
   localStorage.setItem('dives_sync_ledger_conflict', JSON.stringify({ savedAt: 123, data }));
   Sy.disable();
@@ -283,4 +284,42 @@ test('Store 清空成 null 的記帳視為沒有紀錄，仍可套用雲端', as
   const r = await Sy.pull();
   assert.equal(r.ledgerChanged, true);
   assert.equal(localStorage.getItem('dives_ledger'), data);
+});
+
+test('第一次同步、兩邊都有不同的記帳 → 衝突：採用雲端、本機另存', async () => {
+  await seed(); add('A'); await Sy.pushNow();
+  const cloud = gist.files['dives-ledger.json'].content, cloudData = doc().data;
+  localStorage.clear(); writes.length = 0;                          // 第二台裝置
+  L.addManual({ d: '2026-11-06', a: 99, k: 'exp', g: 'daily', s: '飲食', n: '本機另一筆', ac: '現金' });
+  const local = localStorage.getItem('dives_ledger');
+  await Sy.enable('tok');
+  assert.equal(localStorage.getItem('dives_ledger'), cloudData);
+  assert.ok(Sy.conflictInfo('ledger'));
+  assert.equal(gist.files['dives-ledger.json'].content, cloud);
+  assert.ok(!writes.some(w => w.includes('dives-ledger.json')));
+  await Sy.useConflictLocal('ledger');
+  assert.equal(doc().data, local);
+});
+test('第一次同步、兩邊內容相同 → 不算衝突', async () => {
+  await seed(); add('A'); await Sy.pushNow();
+  const data = doc().data, cloud = gist.files['dives-ledger.json'].content;
+  localStorage.clear(); writes.length = 0;
+  localStorage.setItem('dives_ledger', data);
+  await Sy.enable('tok');
+  assert.equal(Sy.conflictInfo('ledger'), null);
+  assert.equal(localStorage.getItem('dives_ledger'), data);
+  assert.ok(!writes.some(w => w.includes('dives-ledger.json')));
+  assert.equal(gist.files['dives-ledger.json'].content, cloud);
+  assert.equal(Sy.docStatus('ledger').dirty, false);
+});
+test('記帳上傳途中又被編輯 → 維持 dirty', async () => {
+  await seed(); add('A');
+  const fetch = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    const r = await fetch(url, opts);
+    if (opts.method === 'PATCH' && JSON.parse(opts.body).files['dives-ledger.json']) add('上傳途中');
+    return r;
+  };
+  await Sy.pushNow();
+  assert.equal(Sy.docStatus('ledger').dirty, true);
 });

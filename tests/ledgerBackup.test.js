@@ -40,3 +40,16 @@ test('只有記帳分段的備份也能匯入', () => {
   assert.equal(r.ok, true);
   assert.deepEqual(L.getState(), before);
 });
+test('還原記帳：日期、種類、金額不合法的列被丟掉，只留下好的一筆', () => {
+  const text = [
+    '# LEDGER', 'id,d,a,k,g,s,n,ac,mb,src,h,by,rv,sg,cur,fa,memo',
+    'ok1,2026-11-05,100,exp,daily,飲食,好,,,manual,,user,0,,,,',
+    'bad1,2026-11-05,abc,exp,daily,飲食,金額壞,,,manual,,user,0,,,,',
+    'bad2,2026/11/05,100,exp,daily,飲食,日期壞,,,manual,,user,0,,,,',
+    'bad3,2026-11-05,100,zzz,daily,飲食,種類壞,,,manual,,user,0,,,,',
+    'bad4,2026-11-05,-5,exp,daily,飲食,負數,,,manual,,user,0,,,,',
+  ].join('\n') + '\n';
+  const r = Csv.importCsv(text);
+  assert.equal(r.ledgerCount, 1);
+  assert.deepEqual(L.getState().tx.map(t => t.id), ['ok1']);
+});
