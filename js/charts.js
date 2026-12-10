@@ -712,7 +712,7 @@ App.Charts = (function () {
 
   // 年度收入／支出並排長條。inc/exp 是（推估）全年，incActual/expActual 是已發生的部分
   function yearPairs(container, opts) {
-    const W = 319, H = 196, T = 18, B = 22, L = 36, ph = H - T - B, bw = 22, gap = 2;
+    const W = 319, H = typeof opts.height === 'number' ? opts.height : 196, T = 18, B = 22, L = 36, ph = H - T - B, bw = 22, gap = 2;
     const years = opts.years || [], slot = (W - L) / Math.max(years.length, 1);
     const act = (v, a) => (typeof a === 'number' ? a : v);
     const mx = Math.max(0, ...years.flatMap(r => [r.inc, r.exp]));
