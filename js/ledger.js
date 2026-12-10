@@ -482,6 +482,17 @@ App.Ledger = (function () {
     return result;
   }
 
+  function yearTable(tx, cov) {
+    const ys = years(tx, cov);
+    const live = ys.length > 0 && yearSummary(tx, cov, ys[ys.length - 1], 'full').estimated === true;
+    return ys.map((year, i) => {
+      const partial = live && i === ys.length - 1, mode = partial ? 'same' : 'full';
+      const s = yearSummary(tx, cov, year, mode);
+      const cmp = i === 0 ? null : yearSummary(tx, cov, ys[i - 1], mode);
+      return { year, s, cmp, partial, months: s.months };
+    });
+  }
+
   function yoy(cur, prev) {
     if (cur.incomplete || prev.incomplete) return { exp: null, inc: null, bal: null, rate: null };
     const curBalance = cur.inc - cur.exp, prevBalance = prev.inc - prev.exp;
@@ -495,5 +506,5 @@ App.Ledger = (function () {
 
   return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
     getState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
-    coverage, monthHasData, monthComplete, monthSummary, monthCompare, monthlyAverage, years, yearSummary, yoy };
+    coverage, monthHasData, monthComplete, monthSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

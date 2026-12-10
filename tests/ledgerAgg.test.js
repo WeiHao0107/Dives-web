@@ -7,6 +7,40 @@ const L = App.Ledger;
 const R = (d, a, g, s, k) => ({ id: d + a + s, d, a, k: k || 'exp', g: g || null, s, src: 'mb', by: 'map', rv: 0 });
 const cov = L.coverage({ tx: [], imports: [{ from: '2026-01-01', to: '2026-12-08' }] });
 
+test('yearTable：往年用全年實際值，今年用完整月份並和去年同期比較', () => {
+  const tx = [];
+  for (let m = 1; m <= 12; m++) {
+    const mm = String(m).padStart(2, '0');
+    tx.push(R(`2024-${mm}-05`, 600, 'daily', '飲食'), R(`2025-${mm}-05`, 800, 'daily', '飲食'));
+    if (m <= 6) tx.push(R(`2026-${mm}-05`, 1000, 'daily', '飲食'));
+  }
+  const c = L.coverage({ tx: [], imports: [{ from: '2024-01-01', to: '2026-06-08' }] });
+  const table = L.yearTable(tx, c);
+  assert.deepEqual(table.map(x => [x.year, x.partial, x.months, x.s.exp, x.s.estimated]),
+    [[2024, false, 12, 7200, false], [2025, false, 12, 9600, false], [2026, true, 5, 5000, false]]);
+  assert.equal(table[0].cmp, null);
+  assert.equal(table[1].cmp.exp, 7200);
+  assert.equal(table[2].cmp.exp, 4000);
+});
+
+test('yearTable：一月初尚無完整月份時只列到去年', () => {
+  const tx = [R('2025-12-05', 800, 'daily', '飲食'), R('2026-12-05', 1000, 'daily', '飲食'), R('2027-01-03', 50, 'daily', '飲食')];
+  const c = L.coverage({ tx: [], imports: [{ from: '2025-01-01', to: '2027-01-08' }] });
+  assert.deepEqual(L.yearTable(tx, c).map(x => [x.year, x.partial, x.s.exp, x.s.estimated]),
+    [[2025, false, 800, false], [2026, false, 1000, false]]);
+});
+
+test('yearTable：涵蓋至十二月三十一日即為完整年度', () => {
+  const tx = [R('2026-12-31', 900, 'daily', '飲食')];
+  const c = L.coverage({ tx: [], imports: [{ from: '2026-01-01', to: '2026-12-31' }] });
+  assert.deepEqual(L.yearTable(tx, c).map(x => [x.year, x.partial, x.months, x.s.exp, x.s.estimated]),
+    [[2026, false, 12, 900, false]]);
+});
+
+test('yearTable：沒有資料回傳空陣列', () => {
+  assert.deepEqual(L.yearTable([], L.coverage({ tx: [], imports: [] })), []);
+});
+
 test('coverage 與月份狀態', () => {
   assert.equal(cov.through, '2026-12-08');
   assert.deepEqual([L.monthComplete('2026-11', cov), L.monthComplete('2026-12', cov), L.monthHasData('2026-12', cov), L.monthHasData('2025-12', cov)], [true, false, true, false]);
