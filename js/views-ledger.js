@@ -34,7 +34,7 @@ App.ViewsLedger = (function () {
     return { id: g, name: x ? x.name : g, color: gvar(g) };
   }
 
-  const segTop = on => `<div class="seg seg-wide"><button class="seg-btn${on === 'overview' ? ' active' : ''}" data-act="tab" data-v="overview">總覽</button><button class="seg-btn${on === 'list' ? ' active' : ''}" data-act="tab" data-v="list">明細</button></div>`;
+  const segTop = on => `<div class="seg seg-wide">${[['overview', '總覽'], ['list', '明細'], ['stats', '統計']].map(([v, t]) => `<button class="seg-btn${on === v ? ' active' : ''}" data-act="tab" data-v="${v}">${t}</button>`).join('')}</div>`;
   const topbar = (back, title, right) => `<div class="topbar"><button class="back" data-act="back">${esc(back)}</button><span class="tb-t">${esc(title)}</span><span class="tb-r">${esc(right)}</span></div>`;
 
   /* ---------- 年度資料 ---------- */
@@ -60,13 +60,21 @@ App.ViewsLedger = (function () {
     const n = live ? L.yearSummary(tx, cov, latest, 'same').months : 0;
     const mode = live && lv.ymode !== 'full' ? 'same' : 'full';
     const rows = ys.map(y => L.yearSummary(tx, cov, y, mode));
-    // 股市已實現損益：取自投資的賣出紀錄（和報表的「已實現」同來源），不併入收入與結餘。
-    // 同期口徑只算到 N 月底；全年口徑的今年照實際累計，不推估（買賣的獲利不能照步調外推）。
+    // 股息：取自投資的現金股利紀錄（C.dividendsBetween，和報表的「股息」同來源），算進收入。
+    // 同期口徑只算到 N 月底；全年口徑的今年照實際累計，不推估（股息集中在某幾個月，不能照步調外推）。
     const C = App.Calc, lastDay = (y, mth) => `${y}-${pad2(mth)}-${pad2(new Date(Date.UTC(y, mth, 0)).getUTCDate())}`;
-    rows.forEach((x, i) => { x.rz = C && C.realizedBetween ? C.realizedBetween(`${ys[i]}-01-01`, mode === 'same' && n ? lastDay(ys[i], n) : `${ys[i]}-12-31`) : 0; });
-    const hasRz = rows.some(x => Math.abs(x.rz) >= 0.5);
+    rows.forEach((x, i) => {
+      const div = C && C.dividendsBetween ? C.dividendsBetween(`${ys[i]}-01-01`, mode === 'same' && n ? lastDay(ys[i], n) : `${ys[i]}-12-31`).total : 0;
+      x.div = div;
+      if (div > 0) {
+        x.inc += div;
+        x.byInc = Object.assign({}, x.byInc, { 股息: div });
+        if (x.actual) x.actual = Object.assign({}, x.actual, { inc: x.actual.inc + div });
+      }
+    });
+    const hasDiv = rows.some(x => x.div >= 0.5);
     const idx = ys.indexOf(sel);
-    return { tx, cov, all, sel, ys, latest, live, n, mode, rows, hasRz, idx, r: idx >= 0 ? rows[idx] : null, prev: idx > 0 ? rows[idx - 1] : null };
+    return { tx, cov, all, sel, ys, latest, live, n, mode, rows, hasDiv, idx, r: idx >= 0 ? rows[idx] : null, prev: idx > 0 ? rows[idx - 1] : null };
   }
   // 兩個年度之間年增是否可比
   const badPair = m => !m.prev || m.r.incomplete || m.prev.incomplete;
@@ -100,11 +108,47 @@ App.ViewsLedger = (function () {
     </div><div class="nw-btns">${V().addWithRefreshHtml()}</div></div>`;
   }
 
+  /* ---------- 統計：逐年表格 ---------- */
+  function statsHtml(m) {
+    const { ys, rows, idx, r, prev } = m, bad = badPair(m);
+    let html = '';
+    // 逐年表格；年增欄只有一年時整欄不出現
+    const multi = ys.length > 1;
+    const cells = (get, kind) => rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}"${kind === 'bal' && i === idx ? ` style="color:${UI.pnlColor(get(x))}"` : ''}><span class="pv">${kind === 'bal' ? signed(get(x)) : (get(x) / 10000).toFixed(1)}</span></span>`).join('');
+    const line = (cls, lab, get, kind) => {
+      let yy = '';
+      if (multi) {
+        if (!prev || bad) yy = '<span class="mut">—</span>';
+        else if (kind === 'bal') yy = yAmt(get(r) - get(prev));
+        else { const a = get(r), b = get(prev); yy = b ? yPct((a - b) / b * 100) : '<span class="mut">—</span>'; }
+        yy = `<span>${yy}</span>`;
+      }
+      return `<div class="yt-row ${cls}"><span>${lab}</span>${cells(get, kind)}${yy}</div>`;
+    };
+    const incRows = [...L.INCOME_TYPES, '股息'].filter(t => rows.some(x => (x.byInc[t] || 0) > 0)).map(t => line('sub', esc(t), x => x.byInc[t] || 0)).join('');
+    const grpRows = L.GROUPS.map(g => line('', `<i style="background:${gvar(g.id)}"></i>${esc(g.name)}`, x => x.byGroup[g.id] || 0)).join('');
+    const noneRow = rows.some(x => (x.byGroup[NONE] || 0) > 0) ? line('', `<i style="background:var(--chev)"></i>${esc(L.UNCAT)}`, x => x.byGroup[NONE] || 0) : '';
+    const head = rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${ys[i]}${x.incomplete ? '<small class="yt-bad">資料不完整</small>' : ''}</span>`).join('');
+    html += `<div class="card pad0 yt${multi ? '' : ' no-yoy'}${ys.length > 3 ? ' yt-tight' : ''}" style="--n:${ys.length}"><div class="yt-row h"><span>單位：萬</span>${head}${multi ? '<span>年增</span>' : ''}</div>`
+      + `${line('b', '收入', x => x.inc)}${incRows}${line('b', '支出', x => x.exp)}${grpRows}${noneRow}${line('b', '結餘', x => x.inc - x.exp, 'bal')}</div>`;
+    if (m.hasDiv) html += `<div class="hint">收入包含「股息」：取自投資分頁的現金股利紀錄（和報表的股息相同）${m.live ? '，全年口徑下今年是實際數字、不推估' : ''}。如果股息是匯進有接 Moneybook 的銀行帳戶，請把那筆入帳在分類對應改成「不計入」，否則會算兩次。</div>`;
+    if (m.live) html += `<div class="hint">今年還沒過完：「同期」每年只比 1–${m.n} 月；「全年」把今年照 1–${m.n} 月的步調推估成 12 個月（圖上淺色的部分）。</div>`;
+    return html;
+  }
+
+  // 今年還沒過完時的口徑切換；總覽與統計共用
+  function toggleHtml(m) {
+    if (!m.live) return '';
+    const same = m.ys.length >= 2 ? `同期（1–${m.n}月）` : `年初至今（1–${m.n}月）`, full = m.ys.length >= 2 ? '全年' : '推估全年';
+    return `<div class="seg seg-wide"><button class="seg-btn${m.mode === 'same' ? ' active' : ''}" id="ly-same" data-act="ymode" data-v="same">${same}</button><button class="seg-btn${m.mode === 'full' ? ' active' : ''}" id="ly-full" data-act="ymode" data-v="full">${full}</button></div>`;
+  }
+
   function overviewHtml(m) {
     const nPend = L.pending().length;
     let html = nPend > 0 ? `<button class="card pend-row" data-act="pending"><span>${nPend} 筆待確認</span><span class="chev">›</span></button>` : '';
     html += switcherHtml(m);
     if (lv.tab === 'list') return html + segTop('list') + listHtml();
+    if (lv.tab === 'stats') return html + segTop('stats') + (m.r ? toggleHtml(m) + statsHtml(m) : `<div class="card"><div class="empty" style="padding:24px 8px">這一年的資料不滿一個完整的月份</div></div>`);
     if (!m.r) return html + `<div class="card"><div class="empty" style="padding:24px 8px">這一年的資料不滿一個完整的月份</div></div>` + segTop('overview');
 
     const { ys, rows, mode, idx, r, prev } = m, bad = badPair(m);
@@ -114,13 +158,10 @@ App.ViewsLedger = (function () {
     const est = r.estimated ? '（推估）' : '';
     html += `<div class="ly-two"><div class="ly-c"><div class="ly-k">收入${est}</div><div class="ly-num pv">${fmt(r.inc)}</div><div class="ly-yoy">${yoyLine(m, y.inc)}</div></div>`
       + `<div class="ly-c"><div class="ly-k">支出${est}</div><div class="ly-num pv">${fmt(r.exp)}</div><div class="ly-yoy">${yoyLine(m, y.exp)}</div></div></div>`;
-    if (m.live) {
-      const same = m.ys.length >= 2 ? `同期（1–${m.n}月）` : `年初至今（1–${m.n}月）`, full = m.ys.length >= 2 ? '全年' : '推估全年';
-      html += `<div class="seg seg-wide"><button class="seg-btn${mode === 'same' ? ' active' : ''}" id="ly-same" data-act="ymode" data-v="same">${same}</button><button class="seg-btn${mode === 'full' ? ' active' : ''}" id="ly-full" data-act="ymode" data-v="full">${full}</button></div>`;
-    }
+    html += toggleHtml(m);
     html += `<div class="card banner"><div class="bc"><div class="k">結餘</div><div class="v pv" style="color:${UI.pnlColor(bal)}">${(bal >= 0 ? '+' : '−') + fmt(Math.abs(bal))}</div><div class="k" style="margin-top:3px;font-weight:600">${yDiff(y.bal)}</div></div>`
       + `<div class="bc"><div class="k">儲蓄率</div><div class="v">${rate === null ? '—' : Math.round(rate) + '%'}</div><div class="k" style="margin-top:3px;font-weight:600">${yPct(y.rate, ' 點')}</div></div>`
-      + (m.hasRz ? `<div class="bc"><div class="k">股市已實現</div><div class="v pv" style="color:${UI.pnlColor(r.rz)}">${(r.rz >= 0 ? '+' : '−') + fmt(Math.abs(r.rz))}</div><div class="k" style="margin-top:3px;font-weight:600">${yDiff(prev ? r.rz - prev.rz : null)}</div></div>` : '') + `</div>`;
+      + (m.hasDiv ? `<div class="bc"><div class="k">股息</div><div class="v pv">${fmt(r.div)}</div><div class="k" style="margin-top:3px;font-weight:600">${yDiff(prev ? r.div - prev.div : null)}</div></div>` : '') + `</div>`;
     html += `<div class="card"><div class="card-h"><span class="card-t">每年收入 vs 支出</span><span class="mut" style="font-size:12px">${span} · 單位：萬</span></div><div id="ly-chart"></div></div>`;
     html += segTop('overview');
 
@@ -136,28 +177,6 @@ App.ViewsLedger = (function () {
         <span class="g-mid"><span class="g-name">${esc(gi.name)}<small>${subs.length} 項</small></span><span class="g-sub">${subs.length ? subs.slice(0, 3).map(x => esc(x[0])).join('、') : '這一年沒有支出'}</span></span>
         <span class="g-right"><span class="g-amt pv">${fmt(v)}</span><span class="g-dl">${yPct(prev ? chg(v, prev.byGroup[gid] || 0, bad) : null)}</span></span></button>${body}</div>`;
     }).join('');
-
-    // 逐年表格；年增欄只有一年時整欄不出現
-    const multi = ys.length > 1;
-    const cells = (get, kind) => rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}"${kind === 'bal' && i === idx ? ` style="color:${UI.pnlColor(get(x))}"` : ''}><span class="pv">${kind === 'bal' ? signed(get(x)) : (get(x) / 10000).toFixed(1)}</span></span>`).join('');
-    const line = (cls, lab, get, kind) => {
-      let yy = '';
-      if (multi) {
-        if (!prev || bad) yy = '<span class="mut">—</span>';
-        else if (kind === 'bal') yy = yAmt(get(r) - get(prev));
-        else { const a = get(r), b = get(prev); yy = b ? yPct((a - b) / b * 100) : '<span class="mut">—</span>'; }
-        yy = `<span>${yy}</span>`;
-      }
-      return `<div class="yt-row ${cls}"><span>${lab}</span>${cells(get, kind)}${yy}</div>`;
-    };
-    const incRows = L.INCOME_TYPES.filter(t => rows.some(x => (x.byInc[t] || 0) > 0)).map(t => line('sub', esc(t), x => x.byInc[t] || 0)).join('');
-    const grpRows = L.GROUPS.map(g => line('', `<i style="background:${gvar(g.id)}"></i>${esc(g.name)}`, x => x.byGroup[g.id] || 0)).join('');
-    const noneRow = rows.some(x => (x.byGroup[NONE] || 0) > 0) ? line('', `<i style="background:var(--chev)"></i>${esc(L.UNCAT)}`, x => x.byGroup[NONE] || 0) : '';
-    const head = rows.map((x, i) => `<span class="${i === idx ? 'on' : ''}">${ys[i]}${x.incomplete ? '<small class="yt-bad">資料不完整</small>' : ''}</span>`).join('');
-    html += `<div class="card pad0 yt${multi ? '' : ' no-yoy'}${ys.length > 3 ? ' yt-tight' : ''}" style="--n:${ys.length}"><div class="yt-row h"><span>單位：萬</span>${head}${multi ? '<span>年增</span>' : ''}</div>`
-      + `${line('b', '收入', x => x.inc)}${incRows}${line('b', '支出', x => x.exp)}${grpRows}${noneRow}${line('b', '結餘', x => x.inc - x.exp, 'bal')}${m.hasRz ? line('b', '股市已實現', x => x.rz, 'bal') : ''}</div>`;
-    if (m.hasRz) html += `<div class="hint">「股市已實現」是投資分頁裡賣出的損益（和報表的「已實現」同一份紀錄，不含期貨與股息），不算進收入和結餘${m.live ? '；全年口徑下今年是實際數字，不推估' : ''}。</div>`;
-    if (m.live) html += `<div class="hint">今年還沒過完：「同期」每年只比 1–${m.n} 月；「全年」把今年照 1–${m.n} 月的步調推估成 12 個月（圖上淺色的部分）。</div>`;
 
     const top = m.tx.filter(t => t.k === 'exp' && yearOf(t, m.sel)).sort((a, b) => b.a - a.a).slice(0, 5);
     html += `<div class="card pad0"><div class="list-h"><span>${m.sel} 年大筆支出</span><span></span></div>${top.map(txRow).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div>`;
