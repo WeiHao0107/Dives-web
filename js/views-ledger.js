@@ -112,7 +112,7 @@ App.ViewsLedger = (function () {
       const r = x.s, bal = r.inc - r.exp, y = yearChange(r, x.cmp);
       return `<button ${attrs}>${yearCell(x)}${cell(r.inc, yPct(y.inc))}${cell(r.exp, yPct(y.exp))}${cell(bal, yAmt(y.bal))}<span>${r.inc ? Math.round(bal / r.inc * 100) + '%' : '—'}</span></button>`;
     }).join('');
-    return `<div class="card pad0 lg-table lg-summary"><div class="lg-table-head"><span>年</span><span>收入</span><span>支出</span><span>存下</span><span>儲蓄率</span></div>${summary}</div>`;
+    return `<div class="card pad0 lg-table lg-summary"><div class="lg-table-head"><span>年</span><span>收入</span><span>支出</span><span>存下</span><span>儲蓄率</span></div><div class="lg-table-body">${summary}</div></div>`;
   }
 
   function homeHtml(m) {

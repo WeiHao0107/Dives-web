@@ -1041,7 +1041,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-tiles > div { padding: 5px 3px 6px; border-radius: 10px; background: var(--soft); }
 .lg-tile-label { font-size: 11.5px; line-height: 1.25; color: var(--sub); }
 .lg-tile-amount { font-size: 16px; line-height: 1.25; font-weight: 800; white-space: nowrap; margin-top: 1px; }
-.lg-fit > .lg-chart { flex: 1; min-height: 150px; display: flex; flex-direction: column; padding: 12px; }
+.lg-fit > .lg-chart { flex: none; height: 300px; display: flex; flex-direction: column; padding: 12px; }
 .lg-chart .card-h { flex: none; margin-bottom: 6px; }
 .lg-chart #ly-chart { flex: 1; min-height: 0; position: relative; }
 .lg-chart #ly-chart > svg { position: absolute; inset: 0 0 22px; width: 100%; height: calc(100% - 22px); }
@@ -1068,7 +1068,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-pie-row b { flex: 1; font-weight: 600; }
 .lg-pie-row small { width: 38px; text-align: right; font-size: 11.5px; color: var(--sub); }
 .lg-pie-row .pv { width: 58px; text-align: right; font-weight: 700; white-space: nowrap; }
-.lg-fit > .lg-months { flex: 1; min-height: 170px; display: flex; flex-direction: column; padding: 12px; }
+.lg-fit > .lg-months { flex: none; height: 310px; display: flex; flex-direction: column; padding: 12px; }
 .lg-months .card-h { flex: none; margin-bottom: 6px; }
 .lg-mtotal { font-size: 12px; color: var(--sub); }
 .lg-mkind .seg-btn { padding: 4px 10px; font-size: 12.5px; }
@@ -1094,6 +1094,8 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-fit #lg-res { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .lg-fit > .chips { padding-bottom: 0; }
 .lg-table { overflow: hidden; }
+/* 首頁逐年表：固定高度（約五列），年份多時只有表格內部捲動 */
+.lg-table-body { height: 226px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .lg-table-head, .lg-year-row { display: grid; grid-template-columns: 50px repeat(3, minmax(0, 1fr)) 48px; align-items: center; text-align: right; column-gap: 4px; padding: 5px 8px; }
 .lg-table-head { height: 30px; font-size: 11px; color: var(--sub); }
 .lg-year-row { width: 100%; min-height: 44px; border-top: 1px solid var(--divider); font-size: 12px; }
