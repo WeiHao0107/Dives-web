@@ -1077,9 +1077,9 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-scope-hero .nw-num { margin-top: 0; font-size: 30px; }
 .lg-fit > .lg-scope-chart { padding: 12px 12px 8px; }
 .lg-scope-chart .card-h { margin-bottom: 2px; }
-.lg-fit > .lg-subs { flex: 1; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
+.lg-fit > .lg-subs { flex: none; display: flex; flex-direction: column; overflow: hidden; }
 .lg-subs .list-h { flex: none; }
-.lg-subs-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.lg-subs-body { height: var(--subs-h, 280px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .lg-tolist { display: block; width: 100%; }
 .lg-mtotal .pv { color: var(--text); font-weight: 700; }
 .lg-mcats { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }

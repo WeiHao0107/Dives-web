@@ -436,3 +436,27 @@ test('長條圖：傳容器寬度時 viewBox 跟著變寬、長條依格子加�
   App.Charts.stackedMonths(c, { months, colors: [], allOn: true });
   assert.doesNotMatch(c.innerHTML, /class="vl/);
 });
+
+test('長條圖：年份多、格子窄時 X 軸改用兩位數年份，內頁數字不帶萬', () => {
+  const c = fakeContainer();
+  const many = Array.from({ length: 13 }, (_, i) => ({ year: 2014 + i, label: String(2014 + i), inc: 600000, exp: 240000, value: 277000 }));
+  App.Charts.yearPairs(c, { years: many, allOn: true, width: 350 });
+  assert.match(c.innerHTML, />'14<\/text>/);
+  assert.doesNotMatch(c.innerHTML, />2014<\/text>/);
+  App.Charts.yearBars(c, { years: many, selected: 2026, width: 350 });
+  assert.match(c.innerHTML, /class="vl"[^>]*>27\.7<\/text>/);
+  const few = many.slice(-5);
+  App.Charts.yearBars(c, { years: few, selected: 2026, width: 350 });
+  assert.match(c.innerHTML, />2026<\/text>/);
+  assert.match(c.innerHTML, /class="vl"[^>]*>27\.7<\/text>/);
+  assert.doesNotMatch(c.innerHTML, /class="vl[^"]*"[^>]*>[^<]*萬/);
+});
+
+test('每月圖：平均線與右端「均」標籤，月均只算有資料的月份', () => {
+  const c = fakeContainer();
+  const months = [{ ym: '2026-01', label: '1', values: [30000] }, { ym: '2026-02', label: '2', values: [10000] }, { ym: '2026-03', label: '3', values: null }];
+  App.Charts.stackedMonths(c, { months, colors: ['var(--g-fixed)'], allOn: true, avg: 20000, avgLabel: true, width: 350, height: 220 });
+  assert.match(c.innerHTML, /class="avg"/);
+  assert.match(c.innerHTML, /class="avg-t"[^>]*>均 2<\/text>/);
+  assert.doesNotMatch(c.innerHTML, /月均/);
+});

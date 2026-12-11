@@ -190,13 +190,15 @@ App.ViewsLedger = (function () {
       total += values.reduce((a, b) => a + b, 0);
       return { ym, label, values };
     });
-    return { sr, months, total };
+    // 月均：只算有資料（算進這一年）的月份
+    const n = months.filter(x => x.values).length;
+    return { sr, months, total, avg: n ? total / n : 0 };
   }
   function monthsCardHtml(m) {
-    const { sr, total } = monthData(m);
+    const { sr, total, avg } = monthData(m);
     const chips = sr.all.map(x => `<button class="chip${sr.on.includes(x) ? ' active' : ''}" data-act="mcat" data-g="${esc(x.id)}" style="--gc:${x.color}"><i class="dot"></i>${esc(x.name)}</button>`).join('');
     const kind = `<span class="seg lg-mkind">${[['exp', '每月支出'], ['inc', '每月收入']].map(([v, t]) => `<button class="seg-btn${(sr.inc ? 'inc' : 'exp') === v ? ' active' : ''}" data-act="mkind" data-v="${v}">${t}</button>`).join('')}</span>`;
-    return `<div class="card lg-months"><div class="card-h">${kind}<span class="lg-mtotal">合計 <span class="pv">${wanStr(total)}</span></span></div><div class="lg-mcats">${chips}</div><div id="lg-mchart"></div></div>`;
+    return `<div class="card lg-months"><div class="card-h">${kind}<span class="lg-mtotal">月均 <span class="pv">${wanStr(avg)}</span> · 合計 <span class="pv">${wanStr(total)}</span></span></div><div class="lg-mcats">${chips}</div><div id="lg-mchart"></div></div>`;
   }
 
   function yearPageHtml(m) {
@@ -237,7 +239,7 @@ App.ViewsLedger = (function () {
     const mel = root.querySelector('#lg-mchart');
     if (mel && App.Charts.stackedMonths && m.r) {
       const d = monthData(m);
-      App.Charts.stackedMonths(mel, { months: d.months, colors: d.sr.on.map(x => x.color), allOn: true, totals: true, width: mel.clientWidth, height: Math.max(120, mel.clientHeight),
+      App.Charts.stackedMonths(mel, { months: d.months, colors: d.sr.on.map(x => x.color), allOn: true, totals: true, avg: d.avg, avgLabel: true, width: mel.clientWidth, height: Math.max(120, mel.clientHeight),
         onPick: ym => { const x = d.months.find(k => k.ym === ym); if (!x || !x.values) return; lv.tab = 'list'; lv.month = ym.slice(5, 7); lv.n = PAGE; draw(root, false); } });
     }
     const el = root.querySelector('#ly-chart');

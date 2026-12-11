@@ -701,9 +701,11 @@ App.Charts = (function () {
     });
     const showAvg = !pct && typeof opts.avg === 'number';
     if (showAvg) s += `<line class="avg" x1="${L}" x2="${W}" y1="${Y(opts.avg)}" y2="${Y(opts.avg)}"/>`;
+    // 平均線右端標數字（萬，一位小數），壓在線上方
+    if (showAvg && opts.avgLabel && opts.avg > 0) s += `<text class="avg-t" x="${W - 2}" y="${Y(opts.avg) - 4}">均 ${+(opts.avg / 10000).toFixed(1)}</text>`;
     months.forEach((m, i) => { s += `<rect class="hit" data-ym="${escHtml(m.ym)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`; });
     const items = (opts.legend || []).map(l => `<span class="lg"><i style="background:${l.color}"></i>${escHtml(l.label)}</span>`);
-    if (showAvg) items.push(`<span class="lg avgk"><i></i>月均 ${wanLabel(opts.avg)}</span>`);
+    if (showAvg && !opts.avgLabel) items.push(`<span class="lg avgk"><i></i>月均 ${wanLabel(opts.avg)}</span>`);
     container.innerHTML = s + '</svg>' + legendHtml(items);
     // 用 onclick 屬性而非 addEventListener：重畫時不會疊出多個監聽
     container.onclick = e => {
@@ -713,6 +715,8 @@ App.Charts = (function () {
   }
 
   // 圖寬：呼叫端傳容器寬度，viewBox 才會剛好填滿（固定 319 時高的容器會在左右留白）
+  // 年份多、格子窄時 X 軸改寫成「'14」，避免四位數年份互相重疊
+  const yearLabel = (label, slot) => slot < 34 && /^\d{4}$/.test(String(label)) ? "'" + String(label).slice(2) : String(label);
   function chartW(opts) { return typeof opts.width === 'number' && opts.width > 0 ? Math.max(240, Math.round(opts.width)) : 319; }
 
   // 環形圓餅。items：[{ value, color }]，從 12 點鐘方向順時針；中央文字由呼叫端用 HTML 疊上去
@@ -758,7 +762,7 @@ App.Charts = (function () {
         } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
         if (on) s += `<text class="vl" x="${x + bw / 2}" y="${Y(v) - 5}">${Math.round(v / 10000)}</text>`;
       });
-      s += `</g><text class="xl${on && !opts.allOn ? ' on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      s += `</g><text class="xl${on && !opts.allOn ? ' on' : ''}" x="${x0 + bw + gap / 2}" y="${H - 6}">${escHtml(yearLabel(r.label, slot))}</text>`;
       s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
     });
     const items = ['<span class="lg"><i style="background:var(--c-inc)"></i>收入</span>', '<span class="lg"><i style="background:var(--c-exp)"></i>支出</span>'];
@@ -793,8 +797,10 @@ App.Charts = (function () {
           + `<path d="${roundedBar(x, Y(v), bw, Math.max(Y(a) - Y(v) - 2, 1), 4)}" ${fill} opacity=".35"/>`;
       } else if (v > 0) s += `<path d="${roundedBar(x, Y(v), bw, y0 - Y(v), 4)}" ${fill}/>`;
       s += '</g>';
-      if (v > 0) s += `<text class="vl${on ? '' : ' off'}" x="${x + bw / 2}" y="${Y(v) - 5}">${v >= 10000 ? wanLabel(v) : Math.round(v).toLocaleString('en-US')}</text>`;
-      s += `<text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 6}">${escHtml(r.label)}</text>`;
+      // 長條上的數字一律以萬為單位、不加「萬」字（左側刻度有單位）
+      const vt = String(+(v / 10000).toFixed(v >= 1000000 ? 0 : 1));
+      if (v >= 500) s += `<text class="vl${on ? '' : ' off'}" x="${x + bw / 2}" y="${Y(v) - 5}">${vt}</text>`;
+      s += `<text class="xl${on ? ' on' : ''}" x="${x + bw / 2}" y="${H - 6}">${escHtml(yearLabel(r.label, slot))}</text>`;
       s += `<rect class="hit" data-year="${escHtml(r.year)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`;
     });
     const items = anyEst ? ['<span class="lg est"><i style="background:var(--text)"></i>淺色＝今年推估的部分</span>'] : [];
