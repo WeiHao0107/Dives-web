@@ -7,31 +7,30 @@ window.App = window.App || {};
 
 App.Ledger = (function () {
   const GROUPS = [
-    { id: 'fixed', name: '固定支出', subs: ['貸款', '房租', '稅金', '保險', '電信及網路費', '社區管理費'] },
-    { id: 'daily', name: '日常生活', subs: ['飲食', '家用採購', '交通', '水電瓦斯', '健康醫療', '健康保健', '個人照護', '維修保養', '規費及罰單', '日常服飾', '現金消費'] },
-    { id: 'quality', name: '生活品質', subs: ['訂閱費用', '娛樂費用', '運動健身', '學習進修', '興趣活動'] },
-    { id: 'special', name: '特殊消費', subs: ['高級餐廳', '旅遊', '電子產品', '家具及家電', '購物', '運動及戶外裝備', '贈禮', '報名費', '特殊醫療', '搬家及裝潢'] },
+    { id: 'need', name: '必要支出', subs: ['居住', '水電通訊', '飲食', '交通', '家用與個人', '醫療保健', '保險', '稅金與規費', '現金消費'] },
+    { id: 'want', name: '非必要支出', subs: ['美食', '旅遊', '購物', '3C 與家電', '運動', '訂閱', '娛樂', '學習與興趣', '贈禮'] },
+    { id: 'debt', name: '負債還款', subs: ['貸款'] },
   ];
   const INCOME_TYPES = ['薪資', '獎金', '利息', '其他'];
   const UNCAT = '未分類';
   const DEFAULT_MAP = {
-    '貸款': { k: 'exp', g: 'fixed', s: '貸款' },
-    '住家': { k: 'exp', g: 'fixed', s: '房租' },
-    '稅金': { k: 'exp', g: 'fixed', s: '稅金' },
-    '保險': { k: 'exp', g: 'fixed', s: '保險' },
-    '飲食': { k: 'exp', g: 'daily', s: '飲食' },
-    '生活用品': { k: 'exp', g: 'daily', s: '家用採購' },
-    '交通': { k: 'exp', g: 'daily', s: '交通' },
-    '電子票證加值': { k: 'exp', g: 'daily', s: '交通' },
-    '現金消費': { k: 'exp', g: 'daily', s: '現金消費' },
-    '費用/手續費': { k: 'exp', g: 'daily', s: '規費及罰單' },
-    '健康': { k: 'exp', g: 'daily', s: '健康保健' },
-    '訂閱': { k: 'exp', g: 'quality', s: '訂閱費用' },
-    '休閒娛樂': { k: 'exp', g: 'quality', s: '娛樂費用' },
-    '運動': { k: 'exp', g: 'quality', s: '運動健身' },
-    '購物': { k: 'exp', g: 'special', s: '購物' },
-    '旅遊': { k: 'exp', g: 'special', s: '旅遊' },
-    '贈禮': { k: 'exp', g: 'special', s: '贈禮' },
+    '貸款': { k: 'exp', g: 'debt', s: '貸款' },
+    '住家': { k: 'exp', g: 'need', s: '居住' },
+    '稅金': { k: 'exp', g: 'need', s: '稅金與規費' },
+    '保險': { k: 'exp', g: 'need', s: '保險' },
+    '飲食': { k: 'exp', g: 'need', s: '飲食' },
+    '生活用品': { k: 'exp', g: 'need', s: '家用與個人' },
+    '交通': { k: 'exp', g: 'need', s: '交通' },
+    '電子票證加值': { k: 'exp', g: 'need', s: '交通' },
+    '現金消費': { k: 'exp', g: 'need', s: '現金消費' },
+    '費用/手續費': { k: 'exp', g: 'need', s: '稅金與規費' },
+    '健康': { k: 'exp', g: 'need', s: '醫療保健' },
+    '訂閱': { k: 'exp', g: 'want', s: '訂閱' },
+    '休閒娛樂': { k: 'exp', g: 'want', s: '娛樂' },
+    '運動': { k: 'exp', g: 'want', s: '運動' },
+    '購物': { k: 'exp', g: 'want', s: '購物' },
+    '旅遊': { k: 'exp', g: 'want', s: '旅遊' },
+    '贈禮': { k: 'exp', g: 'want', s: '贈禮' },
     '薪資': { k: 'inc', s: '薪資' },
     '獎金': { k: 'inc', s: '獎金' },
     '利息所得': { k: 'inc', s: '利息' },
@@ -45,6 +44,29 @@ App.Ledger = (function () {
     '借款': { k: 'x' },
     '尚未分類': { k: 'x' },
   };
+
+  // 舊大類／細項 → 新標籤；依已存分類遷移，不能重跑 Moneybook 對應而蓋掉手動改判。
+  const OLD_GROUPS = {
+    fixed: { 貸款: ['debt', '貸款'], 房租: ['need', '居住'], 社區管理費: ['need', '居住'], 稅金: ['need', '稅金與規費'], 保險: ['need', '保險'], 電信及網路費: ['need', '水電通訊'] },
+    daily: { 飲食: ['need', '飲食'], 家用採購: ['need', '家用與個人'], 個人照護: ['need', '家用與個人'], 日常服飾: ['need', '家用與個人'], 交通: ['need', '交通'], 維修保養: ['need', '交通'], 水電瓦斯: ['need', '水電通訊'], 健康醫療: ['need', '醫療保健'], 健康保健: ['need', '醫療保健'], 規費及罰單: ['need', '稅金與規費'], 現金消費: ['need', '現金消費'] },
+    quality: { 訂閱費用: ['want', '訂閱'], 娛樂費用: ['want', '娛樂'], 運動健身: ['want', '運動'], 學習進修: ['want', '學習與興趣'], 興趣活動: ['want', '學習與興趣'] },
+    special: { 高級餐廳: ['want', '美食'], 旅遊: ['want', '旅遊'], 電子產品: ['want', '3C 與家電'], 家具及家電: ['want', '3C 與家電'], 購物: ['want', '購物'], 搬家及裝潢: ['want', '購物'], 運動及戶外裝備: ['want', '運動'], 報名費: ['want', '運動'], 贈禮: ['want', '贈禮'], 特殊醫療: ['need', '醫療保健'] },
+  };
+
+  function migrateState(state) {
+    if (!state) return state;
+    let changed = state.v !== 2;
+    const migrate = r => {
+      if (!r || r.k !== 'exp' || !r.g || GROUPS.some(g => g.id === r.g)) return r;
+      const old = Object.prototype.hasOwnProperty.call(OLD_GROUPS, r.g) ? OLD_GROUPS[r.g] : null;
+      const pair = old && Object.prototype.hasOwnProperty.call(old, r.s) ? old[r.s] : [null, UNCAT];
+      changed = true;
+      return { ...r, g: pair[0], s: pair[1] };
+    };
+    // v2 也逐筆檢查：舊裝置可能把舊分類帶回來。未變動時保留物件，避免每次讀取都重寫。
+    const tx = state.tx.map(migrate), map = Object.fromEntries(Object.entries(state.map || {}).map(([mb, t]) => [mb, migrate(t)]));
+    return changed ? { ...state, v: 2, tx, map } : state;
+  }
 
   function parseCsv(text) {
     text = String(text || '').replace(/^\uFEFF/, '');
@@ -188,7 +210,11 @@ App.Ledger = (function () {
     return String(n || '').replace(/\s+-\s+(?:卡號(?:尾碼|末四碼)\s*[:：]?\s*\d{4}|[*＊xX•●]{2,}\d{4}|\d{4,})\s*$/, '').trim();
   }
 
-  function getState() { return App.Store.getLedger() || { v: 1, tx: [], map: {}, imports: [] }; }
+  function getState() {
+    const state = App.Store.getLedger(), next = migrateState(state);
+    if (next !== state) App.Store.setLedger(next);   // 寫入失敗仍可讀新分類，下次載入再試
+    return next || { v: 2, tx: [], map: {}, imports: [] };
+  }
 
   function save(state) {
     const ok = App.Store.setLedger(state);
@@ -324,11 +350,11 @@ App.Ledger = (function () {
     return save(state);
   }
 
-  function clearAll() { return save({ v: 1, tx: [], map: {}, imports: [] }); }
+  function clearAll() { return save({ v: 2, tx: [], map: {}, imports: [] }); }
   function pending() { return getState().tx.filter(r => r.rv === 1); }
 
   function demoState(year) {
-    const state = { v: 1, tx: [], map: {}, imports: [] };
+    const state = { v: 2, tx: [], map: {}, imports: [] };
     let seed = year >>> 0;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const add = (ym, day, mb, n, base, spread, sg) => {
@@ -340,6 +366,7 @@ App.Ledger = (function () {
     for (let month = 1; month <= 12; month++) {
       const ym = String(year).padStart(4, '0') + '-' + String(month).padStart(2, '0');
       add(ym, 1, '住家', '示範寓所', 15000, 1000, -1);
+      add(ym, 2, '貸款', '示範貸款', 8000, 1000, -1);
       add(ym, 3, '保險', '示範保障', 1800, 300, -1);
       add(ym, 5, '薪資', '示範工作室', 72000, 5000, 1);
       add(ym, 8, '利息所得', '示範存款', 100, 300, 1);
@@ -405,7 +432,7 @@ App.Ledger = (function () {
   }
 
   function summarize(tx) {
-    const result = { exp: 0, inc: 0, count: 0, byGroup: { fixed: 0, daily: 0, quality: 0, special: 0, none: 0 }, bySub: {}, byInc: {} };
+    const result = { exp: 0, inc: 0, count: 0, byGroup: { need: 0, want: 0, debt: 0, none: 0 }, bySub: {}, byInc: {} };
     for (const t of tx) {
       if (t.k === 'exp') {
         const group = t.g || 'none', sub = group + '|' + t.s;
@@ -423,6 +450,14 @@ App.Ledger = (function () {
 
   function monthSummary(tx, ym) {
     return summarize(tx.filter(t => t.d.slice(0, 7) === ym));
+  }
+
+  // 區間實際收支（含首尾日）：沿用記帳分類，不加投資股息；涵蓋內沒有紀錄才回 null。
+  function rangeSummary(tx, cov, from, to) {
+    const rows = tx.filter(t => (!from || t.d >= from) && (!to || t.d <= to) && cov.ranges.some(([a, b]) => a <= t.d && t.d <= b));
+    if (!rows.length) return null;
+    const s = summarize(rows);
+    return { inc: s.inc, exp: s.exp };
   }
 
   function monthCompare(tx, ym, cov) {
@@ -505,6 +540,6 @@ App.Ledger = (function () {
   }
 
   return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
-    getState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
-    coverage, monthHasData, monthComplete, monthSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
+    migrateState, getState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
+    coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

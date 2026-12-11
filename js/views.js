@@ -6,7 +6,8 @@ window.App = window.App || {};
 App.Views = (function () {
   const U = App.Util, S = App.Store, C = App.Calc, UI = App.UI;
   const esc = U.esc;
-  const COL = { tw: '#E8823C', us: '#4A82C8', crypto: '#9B59D0', total: '#0F766E' }; // 台股橙、美股藍、加密紫
+  // 圖表顏色一律是 CSS 變數字串（定義在 css/style.css 的淺／深主題）；不可拿來串 hex 透明度或做字串比較
+  const COL = { tw: 'var(--ch-tw)', us: 'var(--ch-us)', crypto: 'var(--ch-crypto)', total: 'var(--ch-total)' };
 
   // 共用：刷新後重繪目前分頁
   function rerender() { App.renderCurrent(); }
@@ -619,8 +620,8 @@ App.Views = (function () {
 
   // ── 倉位頁持股分布卡（甜甜圈圖＋圖例；個股／市場／群組，可收合）──
   // 市場只有一個時不給「市場」選項，沒有群組時不給「群組」選項；只剩一種就不顯示切換列
-  const ALLOC_PAL = ['#5B8FD8', '#4FB286', '#E3B341', '#E0675C', '#A07CD0', '#E08E52', '#2BB3B3', '#E86FA8', '#93A23E']; // 前 8 檔＋剛好 9 檔時的第 9 色
-  const ALLOC_OTHER = '#B9B3AC';
+  const ALLOC_PAL = ['var(--al-1)', 'var(--al-2)', 'var(--al-3)', 'var(--al-4)', 'var(--al-5)', 'var(--al-6)', 'var(--al-7)', 'var(--al-8)', 'var(--al-9)']; // 前 8 檔＋剛好 9 檔時的第 9 色
+  const ALLOC_OTHER = 'var(--al-other)';
   const ALLOC_MK_COL = { tw: COL.tw, us: COL.us, crypto: COL.crypto };
   // cfg：{ open, by, sel, groupId?, title?, headValue?, centerCount? }；headValue＝標題列右側的數值；centerCount＝圓心只放檔數（總額已顯示在別處）；noToggle＝卡片本身不能收合；有 groupId → 群組詳情頁的組內分布（只有個股、無切換列）
   function allocCardHtml(cfg) {
@@ -654,7 +655,7 @@ App.Views = (function () {
     const textW = t => [...t].reduce((w, ch) => w + (/[\x00-\x7f]/.test(ch) ? 5.6 : 9.5), 0);
     slices.forEach((sl, i) => {
       const len = sl.pct / 100 * Cc, gap = slices.length > 1 ? Math.min(1.6, len * 0.3) : 0;
-      arcs += `<circle class="alloc-arc" data-k="${esc(sl.key)}" cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="${sl.color}" stroke-width="${sel === i ? thick + 6 : thick}"
+      arcs += `<circle class="alloc-arc" data-k="${esc(sl.key)}" cx="${cx}" cy="${cx}" r="${r}" fill="none" style="stroke:${sl.color}" stroke-width="${sel === i ? thick + 6 : thick}"
         stroke-dasharray="${Math.max(len - gap, 0.01).toFixed(2)} ${(Cc - len + gap).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cx})" opacity="${sel >= 0 && sel !== i ? 0.28 : 1}"/>`;
       const tag = sl.other ? '其他' : sl.label;
       if (len - gap >= textW(tag) + 6) {
@@ -690,7 +691,7 @@ App.Views = (function () {
 
   // 倉位頁期貨卡：右上契約總值＋今日損益；展開列出各部位（口數、均價、契約值、到期）與風險指標
   function futPortfolioCard(f, open) {
-    const F = App.Futures, GOLD = '#E5A322';
+    const F = App.Futures, GOLD = 'var(--ch-fut)';
     const d = f.dayPnl || 0;
     const dArrow = d > 0 ? '▲' : d < 0 ? '▼' : '–';
     const names = f.positions.map(p => F.LABEL[p.contract] + ' ' + Math.abs(p.netLots) + ' 口 · ' + p.month).join('、') || '尚無部位';
@@ -1107,10 +1108,10 @@ App.Views = (function () {
   function resetReportNav() { rep.mode = 'yearly'; rep.month = null; rep.statsPage = false; closeCalMenu(); } // 進報表一律回年報表
   // 欄位 → 圖表標題 / 表頭底線色（藍：淨資產/投入；綠：損益/已未實現）
   const REP_COLS = {
-    netAsset: { title: '總倉位', underline: '#4A82C8' },
-    newInvestment: { title: '本期投入', underline: '#4A82C8' },
-    periodPnl: { title: '本期損益', underline: '#3DAA6A' },
-    realizedUnrealized: { title: '未實現 / 已實現', underline: '#3DAA6A' },
+    netAsset: { title: '總倉位', underline: 'var(--ch-rep)' },
+    newInvestment: { title: '本期投入', underline: 'var(--ch-rep)' },
+    periodPnl: { title: '本期損益', underline: 'var(--ch-rep)' },
+    realizedUnrealized: { title: '未實現 / 已實現', underline: 'var(--ch-rep)' },
   };
 
   // 淨資產：快照有 netWorth 直接用；舊快照以「市值 + 目前現金 − 目前負債」回填
@@ -1405,8 +1406,9 @@ App.Views = (function () {
 
   /* ===================== 資產（淨資產）===================== */
   // 手風琴：一次只展開一類（cash|invest|liab）；detailGroup = 群組詳情頁
-  //   nw/gt 僅保留各自的 metric（走勢/漲幅/投入）與 year（漲幅選年）；時間區間改用共用的 chartRange
-  const as = { openCat: null, detailGroup: null, groupAllocSel: null, detailFut: false, detailAsc: false, catChart: null, nw: { metric: 'net', year: new Date().getFullYear() },
+  //   nw.year 為年度拆解選年；其他資產的模式／年份另存，時間區間共用 chartRange
+  const as = { openCat: null, detailGroup: null, groupAllocSel: null, detailFut: false, detailAsc: false, catChart: null, nw: { year: null },
+    metricChart: { metric: 'net', year: new Date().getFullYear() },
     groupTrend: null, gt: { metric: 'line', year: new Date().getFullYear() }, gtCache: null,
     detailSym: null, stk: { mode: 'value', cache: {}, loading: null, error: null, range: { range: 'all', from: null, to: null } } };
   // 個股頁：mode＝value(市值與成本)｜price(股價與均價)；cache＝{ 代號: { key, data, asOf, stale } }（這次使用期間各檔的走勢）；
@@ -1498,7 +1500,7 @@ App.Views = (function () {
   }
   // 點「資產」tab 時回到資產首頁（退出群組/走勢/淨資產詳情）
   function resetAssetsNav() { as.detailSym = null; as.detailGroup = null; as.groupTrend = null; as.catChart = null; as.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
-  const AS_PURPLE = '#6D5FD5';
+  const AS_PURPLE = 'var(--ch-invest)';
 
   function mvTwdOf(p, rate) {
     const m = U.normalizeMarketKey(p.market);
@@ -1585,6 +1587,7 @@ App.Views = (function () {
     const athAttr = athNow ? ` style="--ath-d:-${Date.now() % 14400}ms"` : '';
     const athSparks = athNow ? '<i class="ath-sp s1"></i><i class="ath-sp s2"></i><i class="ath-sp s3"></i><i class="ath-sp s4"></i>' : '';
     // 固定頂部：淨資產 Hero（捲動時不動）
+    const trendIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7 14l3.5-3.5 3 2.5L19 8"/></svg>`;
     const topHtml = `<div class="nw-hero${athNow ? ' ath' : ''}"${athAttr}>
       <div class="nw-open" id="nw-open">
         <div class="nw-cap">我的淨資產 (TWD)${eyeBtnHtml('as-eye')}</div>
@@ -1593,6 +1596,7 @@ App.Views = (function () {
         ${athHtml}
       </div>
       <div class="nw-btns">
+        <button class="ref-btn" id="nw-trend-btn" aria-label="淨資產走勢">${trendIcon}</button>
         ${addWithRefreshHtml()}
       </div>
     </div>`;
@@ -1618,9 +1622,9 @@ App.Views = (function () {
       const fs = Math.round(pct) >= 100 ? 9.5 : 11; // 三位數縮小字級
       return `<svg class="cat-ring" viewBox="0 0 36 36" width="42" height="42" aria-hidden="true">
         <circle cx="18" cy="18" r="${r}" fill="none" stroke="rgba(0,0,0,0.07)" stroke-width="3"/>
-        <circle cx="18" cy="18" r="${r}" fill="none" stroke="${cc}" stroke-width="3" stroke-linecap="round"
+        <circle cx="18" cy="18" r="${r}" fill="none" style="stroke:${cc}" stroke-width="3" stroke-linecap="round"
           stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 18 18)"/>
-        <text x="18" y="18" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${ink}">${Math.round(pct)}%</text>
+        <text x="18" y="18" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" style="fill:${ink}">${Math.round(pct)}%</text>
       </svg>`;
     }
 
@@ -1628,7 +1632,7 @@ App.Views = (function () {
     // chg：{ v, base } → 右下顯示當日漲跌（取代更新日期；展開時也顯示，同期貨卡）
     function catHead(cat, name, totalHtml, cc, openCls, summary, dateTs, pct, chg) {
       const open = as.openCat === cat;
-      const ink = openCls === 'oc-green' ? '#1E8E4E' : openCls === 'oc-purple' ? '#5A4FC0' : '#4A56B5';
+      const ink = openCls === 'oc-green' ? 'var(--ch-cash-ink)' : openCls === 'oc-purple' ? 'var(--ch-invest-ink)' : 'var(--ch-liab-ink)';
       const ring = pct != null ? pctRing(pct, cc, ink) : '';
       const trendBtn = `<button class="as-htrend" data-trend="${cat}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7 14l3.5-3.5 3 2.5L19 8"/></svg></button>`;
       const chgHtml = chg ? (() => {
@@ -1652,7 +1656,7 @@ App.Views = (function () {
 
     // ── 流動資金 ─────────────────────────────────────────
     html += `<div class="card as-cat">` +
-      catHead('cash', '流動資金', U.fmtWhole(cashShown), '#34C759', 'oc-green', cashSummary, maxUpd(cashAccts), pctOfAssets(cashShown));
+      catHead('cash', '流動資金', U.fmtWhole(cashShown), 'var(--ch-cash)', 'oc-green', cashSummary, maxUpd(cashAccts), pctOfAssets(cashShown));
     if (as.openCat === 'cash') {
       html += `<div class="as-body">`;
       for (const a of cashAccts) {
@@ -1716,7 +1720,7 @@ App.Views = (function () {
 
     // ── 負債 ────────────────────────────────────────────
     html += `<div class="card as-cat">` +
-      catHead('liab', '負債', (sum.liabTwd > 0 ? '−' : '') + U.fmtWhole(sum.liabTwd), '#8E9BEF', 'oc-blue', liabSummary, maxUpd(liabs), pctOfAssets(sum.liabTwd));
+      catHead('liab', '負債', (sum.liabTwd > 0 ? '−' : '') + U.fmtWhole(sum.liabTwd), 'var(--ch-liab)', 'oc-blue', liabSummary, maxUpd(liabs), pctOfAssets(sum.liabTwd));
     if (as.openCat === 'liab') {
       html += `<div class="as-body">`;
       for (const a of liabs) {
@@ -1750,6 +1754,7 @@ App.Views = (function () {
     bind('#as-add-btn', () => openAddChooser(() => assets(root)));
     bindRefresh(root);
     bind('#nw-open', () => { as.catChart = 'nw'; assets(root); });
+    bind('#nw-trend-btn', () => { as.catChart = 'nw'; assets(root); });
     { const lb = root.querySelector('#as-lev'); if (lb) lb.addEventListener('click', e => { e.stopPropagation(); openLeverageSheet(lev); }); }
     { const eye = root.querySelector('#as-eye'); if (eye) eye.addEventListener('click', e => { e.stopPropagation(); S.setPrivacy(!S.getPrivacy()); assets(root); }); }
     root.querySelectorAll('.as-row[data-kind]').forEach(r => r.addEventListener('click', () => {
@@ -1801,9 +1806,9 @@ App.Views = (function () {
   }
 
   const METRIC_META = {
-    nw: { title: '淨資產', color: '#2F80ED' }, cash: { title: '資金', color: '#34C759' },
-    invest: { title: '投資', color: '#6D5FD5' }, liab: { title: '負債', color: '#E8823C' },
-    us: { title: '美股', color: '#4A82C8' }, tw: { title: '台股', color: '#E8823C' }, crypto: { title: '加密貨幣', color: '#9B59D0' },
+    nw: { title: '淨資產', color: 'var(--ch-nw)' }, cash: { title: '資金', color: 'var(--ch-cash)' },
+    invest: { title: '投資', color: 'var(--ch-invest)' }, liab: { title: '負債', color: 'var(--ch-liab)' },
+    us: { title: '美股', color: 'var(--ch-us)' }, tw: { title: '台股', color: 'var(--ch-tw)' }, crypto: { title: '加密貨幣', color: 'var(--ch-crypto)' },
   };
   function metricSeries(key, snaps, cl) {
     const f = {
@@ -1820,7 +1825,7 @@ App.Views = (function () {
   //  淨資產 = 投資增幅(ΔtotalPnl) + 其他收入(其餘)；投資/各市場 = 投入(Δ成本) + 損益(Δ市值−Δ成本)
   function metricComp(key, c, p, cl) {
     const d = f => (f(c) || 0) - (p ? (f(p) || 0) : 0);
-    const IN = '#6D5FD5';
+    const IN = 'var(--ch-in)';
     switch (key) {
       case 'nw': { const gain = d(s => s.totalPnl); const nwd = nwOf(c, cl) - (p ? nwOf(p, cl) : 0); return [{ label: '投資增幅', value: gain, pnl: true }, { label: '其他收入', value: nwd - gain, pnl: true }]; }
       case 'invest': { const inv = d(s => s.totalCostBasisTwd); const mvd = d(s => s.totalMarketValueTwd); return [{ label: '投入', value: inv, color: IN }, { label: '投資損益', value: mvd - inv, pnl: true }]; }
@@ -1834,7 +1839,7 @@ App.Views = (function () {
   }
   function metricChartPage(root, key, backFn) {
     const meta = METRIC_META[key] || METRIC_META.nw;
-    const st = as.nw;
+    const st = key === 'nw' ? as.nw : as.metricChart;
     const mode = st.metric === 'change' ? 'change' : st.metric === 'inflow' ? 'inflow' : 'net';
     const money = v => 'NT$ ' + U.fmtKMBB(v);
     const sfMoney = v => (v >= 0 ? '+' : '−') + 'NT$ ' + U.fmtKMBB(Math.abs(v));
@@ -1858,14 +1863,67 @@ App.Views = (function () {
         const periodTxt = a.y === b.y ? `${a.y}年${a.m}月至${b.m}月` : `${a.y}年${a.m}月至${b.y}年${b.m}月`;
         const chg = B[B.length - 1].nw - B[0].nw, base = B[0].nw;
         const pctTxt = Math.abs(base) > 1e-9 ? '，較期初 ' + (chg >= 0 ? '+' : '−') + Math.abs(chg / base * 100).toFixed(0) + '%' : '';
-        sHtml = `<div class="gt-sum"><div class="gt-period">${periodTxt}</div><div>${meta.title} ${chg >= 0 ? '增加了' : '減少了'} <b>${money(Math.abs(chg))}</b>${pctTxt}</div></div>`;
+        sHtml = `<div class="gt-sum"><div class="gt-period">${periodTxt}</div><div>${meta.title} ${chg >= 0 ? '增加了' : '減少了'} <b${key === 'nw' ? ' class="pv"' : ''}>${money(Math.abs(chg))}</b>${pctTxt}</div></div>`;
       }
       const sumEl = root.querySelector('#nw-summary'); if (sumEl) sumEl.innerHTML = sHtml;
       const host = root.querySelector('#nw-chart');
       if (!host) return;
       if (!B.length) { host.innerHTML = `<div class="chart-empty" style="padding:50px 0">此區間尚無資料</div>`; return; }
       const pts = B.map(bb => ({ date: new Date(bb.date + 'T00:00:00+08:00'), values: { v: bb.nw } }));
-      App.Charts.lineChart(host, pts, { height: 260, series: [{ key: 'v', label: meta.title, color: meta.color, fill: true }], xLabels: XL.xLabels, valueFmt: v => 'NT$ ' + U.fmtKMBB(v) });
+      App.Charts.lineChart(host, pts, { height: key === 'nw' ? 200 : 260, series: [{ key: 'v', label: meta.title, color: meta.color, fill: true }], xLabels: XL.xLabels, valueFmt: v => 'NT$ ' + U.fmtKMBB(v) });
+    }
+
+    // 淨資產專用三卡：年度拆解用完整快照，不跟著折線的時間區間裁切。
+    if (key === 'nw') {
+      const L = App.Ledger, ledger = L ? L.getState() : null, cov = ledger ? L.coverage(ledger) : null;
+      const fromDay = from => from ? C.isoAddDays(from, 1) : rawSnaps.length ? rawSnaps[0].date : null;
+      const rows = C.netWorthYearly(rawSnaps, cl, {
+        dividends: (from, to) => C.dividendsBetween(fromDay(from), to).total,
+        ledger: (from, to) => ledger ? L.rangeSummary(ledger.tx, cov, fromDay(from), to) : null,
+      });
+      if (!rows.some(r => r.year === st.year)) st.year = rows.length ? rows[rows.length - 1].year : null;
+      const colors = { sav: 'var(--nw-sav)', inv: 'var(--nw-inv)', oth: 'var(--nw-oth)' };
+      const dot = k => `<i class="nw-y-dot" style="background:${colors[k]}"></i>`;
+      const amount = v => `<span class="pv" style="color:${UI.pnlColor(v)}">${v < 0 ? '−' : '+'}${U.fmtWhole(Math.abs(v))}</span>`;
+      const item = (label, v) => `<div class="nw-y-row"><span>${label}</span>${amount(v)}</div>`;
+      const group = (k, label, v, body) => `<div class="nw-y-group"><div class="nw-y-total"><span>${dot(k)}${label}</span>${amount(v)}</div>${body || ''}</div>`;
+      function paintYears() {
+        const host = root.querySelector('#nw-year-chart'), detail = root.querySelector('#nw-year-detail');
+        App.Charts.yearStack(host, { rows: rows.map(r => ({ year: r.year, parts: ['sav', 'inv', 'oth'].map(k => ({ key: k, value: r[k] })), total: r.change, pct: r.pct })),
+          sel: st.year, colors, width: host.clientWidth, height: 240 });
+        const r = rows.find(r => r.year === st.year);
+        if (!r) { detail.innerHTML = '<div class="chart-empty">資料不足</div>'; return; }
+        const pct = r.pct == null ? '' : ` <span style="color:${UI.pnlColor(r.pct)}">(${r.pct < 0 ? '−' : '+'}${Math.abs(r.pct).toFixed(1)}%)</span>`;
+        const start = r.partialStart ? `自 ${+r.from.slice(5, 7)}/${+r.from.slice(8, 10)} 起` : '年初';
+        const end = r.year === +U.isoDate().slice(0, 4) ? '目前' : '年底';
+        detail.innerHTML = `<div class="nw-y-head"><b>${r.year} 年</b><div>${amount(r.change)}${pct}</div></div>
+          <div class="nw-y-sub">${start} <span class="pv">${U.fmtWhole(r.start)}</span> → ${end} <span class="pv">${U.fmtWhole(r.end)}</span></div>
+          ${group('sav', '收支結餘', r.sav, r.inc == null ? '<div class="nw-y-row mut">這段期間沒有記帳資料</div>' : item('收入（不含股息）', r.inc) + item('支出', -r.exp))}
+          ${group('inv', '投資損益', r.inv, item('股票已實現', r.realized) + item('股票未實現變化', r.unrealized) + item('股息', r.div) + (Math.abs(r.fut) >= 0.5 ? item('期貨', r.fut) : ''))}
+          ${group('oth', '其他／未記錄', r.oth)}`;
+        maskAmounts(root);
+      }
+      root.innerHTML = `<div class="page-full">
+        <div class="gd-head"><button class="gd-back" aria-label="返回">‹</button><div class="gd-title">淨資產 走勢</div><div class="gd-actions"></div></div>
+        <div class="card">${rangeControlHtml(chartRange, 'nw')}<div id="nw-summary"></div><div class="chart-host" id="nw-chart" style="margin-top:12px"></div></div>
+        <div class="card"><div class="card-t">每年漲跌（萬）</div><div class="nw-y-legend">${[['sav', '收支結餘'], ['inv', '投資損益'], ['oth', '其他']].map(([k, l]) => `<span>${dot(k)}${l}</span>`).join('')}</div><div id="nw-year-chart"></div></div>
+        <div class="card" id="nw-year-detail"></div>
+      </div>`;
+      root.querySelector('.gd-back').addEventListener('click', backFn);
+      bindRangeControl(root, chartRange, 'nw', dates, rerender, paintNet);
+      const yearHost = root.querySelector('#nw-year-chart');
+      yearHost.onclick = e => {
+        const bar = e.target && e.target.closest ? e.target.closest('.ys-bar[data-year]') : null;
+        if (!bar || !rows.some(r => r.year === +bar.dataset.year)) return;
+        st.year = +bar.dataset.year; paintYears(); // 只重畫年度圖與明細，保留範圍鈕與折線
+      };
+      yearHost.onkeydown = e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault(); yearHost.onclick(e);
+        const picked = yearHost.querySelector(`[data-year="${st.year}"]`); if (picked) picked.focus();
+      };
+      paintNet(); paintYears();
+      return;
     }
 
     let summary = '', chartBlocks = '', inflowRows = null, inflowN = 0, netB = null;
@@ -2294,8 +2352,8 @@ App.Views = (function () {
     const CL = { cashTwd: 0, liabTwd: 0 };
     const dates = series.map(s => s.date);
     const years = [...new Set(series.map(s => +s.date.slice(0, 4)))].sort((a, b) => a - b);
-    const GC_MV = '#6D5FD5', GC_COST = '#A8A29E';        // 市值紫實線、成本灰虛線
-    const BAR_IN = '#4B3F9E', BAR_PL = '#8B7FE0';         // 投入深紫、損益淺紫
+    const GC_MV = 'var(--ch-mv)', GC_COST = 'var(--ch-cost)';        // 市值線、成本虛線
+    const BAR_IN = 'var(--ch-in)', BAR_PL = 'var(--ch-pl)';         // 投入長條、損益長條
     const sfMoney = v => (v >= 0 ? '+' : '−') + 'NT$ ' + U.fmtKMBB(Math.abs(v));
     const money = v => 'NT$ ' + U.fmtKMBB(v);
 
@@ -2688,7 +2746,7 @@ App.Views = (function () {
           ${onEnabled ? '<button class="btn btn-ghost" id="sync-off" style="flex:1">停用同步</button>' : ''}
         </div>
         <div class="set-hint" id="sync-status">${onEnabled ? '同步已啟用' : '各裝置貼同一組 token 即可自動同步同一份資料'}</div>
-        <div class="set-hint"><a href="https://github.com/settings/tokens/new?scopes=gist&description=dives-sync" target="_blank" style="color:${COL.tw}">→ 點此產生 GitHub Token（已預選 gist 權限）</a></div>
+        <div class="set-hint"><a href="https://github.com/settings/tokens/new?scopes=gist&description=dives-sync" target="_blank" style="color:var(--accent-ink)">→ 點此產生 GitHub Token（已預選 gist 權限）</a></div>
       </div>
       ${conflict ? `<div class="card setting-card">
         <div class="set-sub">⚠️ 同步衝突（${new Date(conflict.savedAt).toLocaleString('zh-TW')}）</div>
@@ -2759,7 +2817,7 @@ App.Views = (function () {
       <div class="card setting-card">
         <div class="set-sub">Finnhub API 金鑰（美股即時報價，選填）</div>
         <input class="input" id="set-finnhub" placeholder="留空 = 美股用收盤價（免金鑰）" value="${esc(localStorage.getItem('dives_finnhub_key'))}">
-        <div class="set-hint">留空時美股改用 FinMind 收盤價（近日、非即時）。想要即時報價與美股搜尋，可到 <a href="https://finnhub.io/register" target="_blank" style="color:${COL.tw}">finnhub.io</a> 免費註冊取得金鑰後填入。</div>
+        <div class="set-hint">留空時美股改用 FinMind 收盤價（近日、非即時）。想要即時報價與美股搜尋，可到 <a href="https://finnhub.io/register" target="_blank" style="color:var(--accent-ink)">finnhub.io</a> 免費註冊取得金鑰後填入。</div>
         <div class="set-sub" style="margin-top:12px">FinMind Token（台股／美股收盤，可留空；註冊後填入可提高速率上限）</div>
         <input class="input" id="set-finmind" placeholder="免金鑰可用，額度有限" value="${esc(localStorage.getItem('dives_finmind_token'))}">
         <div class="set-sub">CORS 代理（選填；直連失敗時先試這裡，再改走 r.jina.ai）</div>

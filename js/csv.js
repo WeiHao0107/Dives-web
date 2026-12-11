@@ -213,7 +213,7 @@ App.Csv = (function () {
     }
     const imports = body('LEDGER_IMPORTS', 'at').filter(r => r.length >= 6).map(r =>
       ({ at: Number(r[0]), file: r[1], from: r[2], to: r[3], added: Number(r[4]), skipped: Number(r[5]) }));
-    return { v: 1, tx, map, imports };
+    return App.Ledger.migrateState({ v: 2, tx, map, imports });
   }
 
   // 回傳 {ok, txCount, snapCount, msg}

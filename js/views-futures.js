@@ -8,7 +8,7 @@ window.App = window.App || {};
 App.ViewsFutures = (function () {
   const U = App.Util, S = App.Store, C = App.Calc, UI = App.UI, F = App.Futures;
   const V = () => App.Views;
-  const GOLD = '#E5A322', GOLD_INK = '#B47D12';
+  const GOLD = 'var(--ch-fut)', GOLD_INK = 'var(--ch-fut-ink)';   // 顏色走 CSS 變數（淺／深主題各自定義）
   const RISK_COL = { safe: '#34C759', warn: '#F59E0B', danger: '#E53935' };
   const st = { sub: null, trend: { metric: 'line', year: new Date().getFullYear() } };   // sub: null | 'trend' | 'settings'
   function reset() { st.sub = null; }
@@ -31,7 +31,7 @@ App.ViewsFutures = (function () {
   function assetCardHtml(f, pctOfAssets) {
     const p = Math.max(0, Math.min(100, pctOfAssets || 0));
     const r = 15.5, Cc = 2 * Math.PI * r, off = Cc * (1 - p / 100);
-    const ring = `<svg class="cat-ring" viewBox="0 0 36 36" width="42" height="42" aria-hidden="true"><circle cx="18" cy="18" r="${r}" fill="none" stroke="rgba(0,0,0,0.07)" stroke-width="3"/><circle cx="18" cy="18" r="${r}" fill="none" stroke="${GOLD}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${Cc.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 18 18)"/><text x="18" y="18" text-anchor="middle" dominant-baseline="central" font-size="${Math.round(p) >= 100 ? 9.5 : 11}" font-weight="700" fill="${GOLD_INK}">${Math.round(p)}%</text></svg>`;
+    const ring = `<svg class="cat-ring" viewBox="0 0 36 36" width="42" height="42" aria-hidden="true"><circle cx="18" cy="18" r="${r}" fill="none" stroke="rgba(0,0,0,0.07)" stroke-width="3"/><circle cx="18" cy="18" r="${r}" fill="none" style="stroke:${GOLD}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${Cc.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 18 18)"/><text x="18" y="18" text-anchor="middle" dominant-baseline="central" font-size="${Math.round(p) >= 100 ? 9.5 : 11}" font-weight="700" style="fill:${GOLD_INK}">${Math.round(p)}%</text></svg>`;
     const sum = f.positions.length ? f.positions.map(p => F.LABEL[p.contract] + ' ' + Math.abs(p.netLots) + ' 口 · ' + p.month).join('、') : '尚無部位';
     const d = f.dayPnl || 0;
     return `<div class="card as-cat"><div class="as-head" data-cat="fut" style="--cc:${GOLD}">
@@ -252,7 +252,7 @@ App.ViewsFutures = (function () {
       const py = iso => ({ y: +iso.slice(0, 4), m: +iso.slice(5, 7) }); const pa = py(a.date), pb = py(b.date);
       if (sumEl) sumEl.innerHTML = `<div class="gt-sum"><div class="gt-period">${pa.y === pb.y ? `${pa.y}年${pa.m}月至${pb.m}月` : `${pa.y}年${pa.m}月至${pb.y}年${pb.m}月`}</div><div>權益數 ${chg >= 0 ? '增加了' : '減少了'} <b>${money(Math.abs(chg))}</b>${Math.abs(a.nw) > 1e-9 ? '，較期初 ' + (chg >= 0 ? '+' : '−') + Math.abs(chg / a.nw * 100).toFixed(0) + '%' : ''}</div></div>`;
       App.Charts.lineChart(host, eqB.map((bb, i) => ({ date: new Date(bb.date + 'T00:00:00+08:00'), values: { eq: bb.nw, bal: balB[i].nw } })), {
-        height: 260, series: [{ key: 'eq', label: '權益數', color: GOLD, fill: true }, { key: 'bal', label: '餘額', color: '#A8A29E', dash: true }], xLabels: XL.xLabels, valueFmt: money });
+        height: 260, series: [{ key: 'eq', label: '權益數', color: GOLD, fill: true }, { key: 'bal', label: '餘額', color: 'var(--ch-cost)', dash: true }], xLabels: XL.xLabels, valueFmt: money });
     }
 
     let inner = '', B = null;

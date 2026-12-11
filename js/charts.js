@@ -87,9 +87,10 @@ App.Charts = (function () {
    * points: [{date:Date, values:{tw, us}}]
    * opts: {twKey,usKey,twLabel,usLabel, xLabels:[{idx,label}], valueFmt, height}
    */
-  const TW_LINE = '#E8823C', TW_FILL = 'rgba(232,130,60,0.22)';
-  const US_LINE = '#4A82C8', US_FILL = 'rgba(74,130,200,0.18)';
-  const CR_LINE = '#9B59D0', CR_FILL = 'rgba(155,89,208,0.20)';
+  // 顏色走 CSS 變數（淺／深色主題各自定義於 css/style.css）；填色用 color-mix 保持原本透明度
+  const TW_LINE = 'var(--ch-tw)', TW_FILL = 'color-mix(in srgb, var(--ch-tw) 22%, transparent)';
+  const US_LINE = 'var(--ch-us)', US_FILL = 'color-mix(in srgb, var(--ch-us) 18%, transparent)';
+  const CR_LINE = 'var(--ch-crypto)', CR_FILL = 'color-mix(in srgb, var(--ch-crypto) 20%, transparent)';
 
   function trend(container, points, opts) {
     container.innerHTML = '';
@@ -137,19 +138,19 @@ App.Charts = (function () {
 
     if (n > 0) {
       // 加密 band（台股+美股 → 總資產）紫色填充
-      if (hasCr) svg += `<path d="${fwd(totPts)} ${bwd(usTopPts)} Z" fill="${CR_FILL}"/>`;
+      if (hasCr) svg += `<path d="${fwd(totPts)} ${bwd(usTopPts)} Z" style="fill:${CR_FILL}"/>`;
       // 美股 band（台股 → 台股+美股）藍色填充
-      svg += `<path d="${fwd(usTopPts)} ${bwd(twPts)} Z" fill="${US_FILL}"/>`;
+      svg += `<path d="${fwd(usTopPts)} ${bwd(twPts)} Z" style="fill:${US_FILL}"/>`;
       // 台股 band（0→台股）橙色填充
-      svg += `<path d="${fwd(twPts)} L${twPts[n - 1][0].toFixed(1)},${y0} L${twPts[0][0].toFixed(1)},${y0} Z" fill="${TW_FILL}"/>`;
+      svg += `<path d="${fwd(twPts)} L${twPts[n - 1][0].toFixed(1)},${y0} L${twPts[0][0].toFixed(1)},${y0} Z" style="fill:${TW_FILL}"/>`;
       // 線：總資產（有加密=紫、否則藍）、美股頂（有加密時另畫藍線）、台股橙
-      svg += `<path d="${fwd(totPts)}" fill="none" stroke="${hasCr ? CR_LINE : US_LINE}" stroke-width="1.8" stroke-linejoin="round"/>`;
-      if (hasCr) svg += `<path d="${fwd(usTopPts)}" fill="none" stroke="${US_LINE}" stroke-width="1.5" stroke-linejoin="round"/>`;
-      svg += `<path d="${fwd(twPts)}" fill="none" stroke="${TW_LINE}" stroke-width="1.8" stroke-linejoin="round"/>`;
+      svg += `<path d="${fwd(totPts)}" fill="none" style="stroke:${hasCr ? CR_LINE : US_LINE}" stroke-width="1.8" stroke-linejoin="round"/>`;
+      if (hasCr) svg += `<path d="${fwd(usTopPts)}" fill="none" style="stroke:${US_LINE}" stroke-width="1.5" stroke-linejoin="round"/>`;
+      svg += `<path d="${fwd(twPts)}" fill="none" style="stroke:${TW_LINE}" stroke-width="1.8" stroke-linejoin="round"/>`;
       // 疊加線（例：淨資產）
       extras.forEach((e, ei) => {
         const pts = rows.map((r, i) => [xAt(i), yAt(r.ex[ei])]);
-        svg += `<path d="${fwd(pts)}" fill="none" stroke="${e.color}" stroke-width="1.8" ${e.dash ? 'stroke-dasharray="5 3"' : ''} stroke-linejoin="round"/>`;
+        svg += `<path d="${fwd(pts)}" fill="none" style="stroke:${e.color}" stroke-width="1.8" ${e.dash ? 'stroke-dasharray="5 3"' : ''} stroke-linejoin="round"/>`;
       });
     }
     if (opts.xLabels) for (const e of opts.xLabels)
@@ -227,8 +228,8 @@ App.Charts = (function () {
       const cx = padL + step * (i + 0.5);
       const y = yAt(it.value);
       const top = Math.min(y, y0), h = Math.abs(y - y0);
-      const color = opts.colorFn ? opts.colorFn(it.value) : '#4A82C8';
-      svg += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0.5).toFixed(1)}" rx="2" fill="${color}" opacity="0.78"><title>${it.label}: ${valueFmt(it.value)}</title></rect>`;
+      const color = opts.colorFn ? opts.colorFn(it.value) : 'var(--ch-rep)';
+      svg += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 0.5).toFixed(1)}" rx="2" style="fill:${color}" opacity="0.78"><title>${it.label}: ${valueFmt(it.value)}</title></rect>`;
       svg += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="#78716c">${it.label}</text>`;
     });
     svg += `</svg>`;
@@ -238,9 +239,9 @@ App.Charts = (function () {
   /* ---- 報表欄位長條圖（對齊 iOS columnBarChart）----
    * items: [{label, netAsset, newInvestment, periodPnl, periodRealizedPnl, unrealizedPnl}]
    * col: 'netAsset' | 'newInvestment' | 'periodPnl' | 'realizedUnrealized'
-   * 顏色：淨資產/本期投入=藍；本期損益=正綠負紅；已實現/未實現=台股慣例(正紅負綠)
+   * 顏色：淨資產/本期投入=--ch-rep；本期損益=正紅負綠（台股慣例，--gain/--loss）；已實現/未實現=台股慣例(正紅負綠)
    */
-  const C_BLUE = '#4A82C8', C_GREEN = '#3DAA6A', C_RED = '#D95555';
+  const C_BLUE = 'var(--ch-rep)', C_GREEN = '#3DAA6A', C_RED = '#D95555';
   function reportColumn(container, items, col) {
     container.innerHTML = '';
     if (!items || !items.length) { container.innerHTML = '<div class="chart-empty">暫無資料</div>'; return; }
@@ -269,17 +270,17 @@ App.Charts = (function () {
     }
     function rect(cx, v, color, opacity) {
       const y = yAt(v), top = Math.min(y, y0), h = Math.max(Math.abs(y - y0), 0.5);
-      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${color}" opacity="${opacity}"/>`;
+      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${color}" opacity="${opacity}"/>`;
     }
     function dashRect(cx, v, color) {
       const y = yAt(v), top = Math.min(y, y0), h = Math.max(Math.abs(y - y0), 0.5);
-      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="none" stroke="${color}" stroke-width="1.3" stroke-dasharray="3 2"/>`;
+      return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="none" style="stroke:${color}" stroke-width="1.3" stroke-dasharray="3 2"/>`;
     }
     items.forEach((it, i) => {
       const cx = padL + step * (i + 0.5);
       if (col === 'netAsset') svg += rect(cx, it.netAsset, C_BLUE, 0.72);
       else if (col === 'newInvestment') svg += rect(cx, it.newInvestment, C_BLUE, 0.72);
-      else if (col === 'periodPnl') svg += rect(cx, it.periodPnl, it.periodPnl >= 0 ? C_GREEN : C_RED, 0.74);
+      else if (col === 'periodPnl') svg += rect(cx, it.periodPnl, it.periodPnl >= 0 ? 'var(--gain)' : 'var(--loss)', 0.74);
       else {
         // 已實現(實心) + 未實現(虛線外框)，台股慣例
         svg += rect(cx, it.periodRealizedPnl, it.periodRealizedPnl >= 0 ? C_RED : C_GREEN, 0.7);
@@ -360,9 +361,9 @@ App.Charts = (function () {
     series.forEach((s, si) => {
       const pts = rows.map((r, i) => [xAt(i), yAt(r.vals[si])]);
       if (s.fill && n > 0) {
-        svg += `<path d="${fwd(pts)} L${pts[n - 1][0].toFixed(1)},${y0} L${pts[0][0].toFixed(1)},${y0} Z" fill="${s.color}" opacity="0.14"/>`;
+        svg += `<path d="${fwd(pts)} L${pts[n - 1][0].toFixed(1)},${y0} L${pts[0][0].toFixed(1)},${y0} Z" style="fill:${s.color}" opacity="0.14"/>`;
       }
-      svg += `<path d="${fwd(pts)}" fill="none" stroke="${s.color}" stroke-width="1.8" ${s.dash ? 'stroke-dasharray="4 3"' : ''} stroke-linejoin="round"/>`;
+      svg += `<path d="${fwd(pts)}" fill="none" style="stroke:${s.color}" stroke-width="1.8" ${s.dash ? 'stroke-dasharray="4 3"' : ''} stroke-linejoin="round"/>`;
     });
     if (opts.xLabels) for (const e of opts.xLabels)
       svg += `<text x="${xAt(e.idx)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#78716c">${e.label}</text>`;
@@ -375,7 +376,7 @@ App.Charts = (function () {
         const above = isHi ? (y - 16 >= 0) : (y + 15 > padT + chartH);
         const anchor = x < padL + 36 ? 'start' : x > padL + chartW - 36 ? 'end' : 'middle';
         const tx = anchor === 'start' ? x - 3 : anchor === 'end' ? x + 3 : x;
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="${series[0].color}" style="stroke:var(--card)" stroke-width="1.6"/>`
+        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" style="fill:${series[0].color};stroke:var(--card)" stroke-width="1.6"/>`
           + `<text class="ch-mark" x="${tx.toFixed(1)}" y="${(above ? y - 7 : y + 14).toFixed(1)}" text-anchor="${anchor}">${isHi ? '高' : '低'} ${mfmt(v)}</text>`;
       };
       svg += mark(ex.hi, true) + mark(ex.lo, false);
@@ -440,7 +441,7 @@ App.Charts = (function () {
     items.forEach((it, i) => {
       const cx = padL + step * (i + 0.5);
       const y = yAt(it.value), top = Math.min(y, y0), h = Math.max(Math.abs(y - y0), 0.5);
-      svg += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${colorOf(it.value)}" opacity="0.82"/>`;
+      svg += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${colorOf(it.value)}" opacity="0.82"/>`;
       svg += `<text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="9" fill="#78716c">${it.label}</text>`;
     });
     svg += `<line class="cursor-line" x1="0" y1="${padT}" x2="0" y2="${padT + chartH}" stroke="#a8a29e" stroke-width="1" stroke-dasharray="3 2" visibility="hidden"/>`;
@@ -477,7 +478,7 @@ App.Charts = (function () {
     if (!items || !items.length) { container.innerHTML = '<div class="chart-empty">暫無資料</div>'; return; }
     opts = opts || {};
     const valueFmt = opts.valueFmt || (v => App.Util.fmtKMBB(v));
-    const cA = opts.colorA || '#4B3F9E', cB = opts.colorB || '#8B7FE0';
+    const cA = opts.colorA || 'var(--ch-in)', cB = opts.colorB || 'var(--ch-pl)';
     const labelA = opts.labelA || 'A', labelB = opts.labelB || 'B';
     const H = opts.height || 220, W = container.clientWidth || 340;
     const padL = 46, padR = 10, padT = 12, padB = 26;
@@ -499,7 +500,7 @@ App.Charts = (function () {
     }
     const rect = (cx, v, w, color, op) => {
       const y = yAt(v), top = Math.min(y, y0), h = Math.max(Math.abs(y - y0), 0.5);
-      return `<rect x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${color}" opacity="${op}"/>`;
+      return `<rect x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" style="fill:${color}" opacity="${op}"/>`;
     };
     items.forEach((it, i) => {
       const cx = padL + step * (i + 0.5);
@@ -548,7 +549,7 @@ App.Charts = (function () {
     if (!points || points.length < 2) { container.innerHTML = '<div class="chart-empty">資料不足，還畫不出走勢</div>'; return; }
     opts = opts || {};
     const valueFmt = opts.valueFmt || (v => App.Util.fmtKMBB(v));
-    const color = opts.color || '#6D5FD5', GAIN = '#E53935', LOSS = '#43A047';
+    const color = opts.color || 'var(--ch-mv)', GAIN = '#E53935', LOSS = '#43A047';
     const H = opts.height || 210, W = container.clientWidth || 340;
     const padL = 46, padR = 10, padT = opts.extremeFmt ? 20 : 12, padB = 22;   // 有最高點標籤時上方多留一點
     const chartW = W - padL - padR, chartH = H - padT - padB, n = points.length;
@@ -586,12 +587,12 @@ App.Charts = (function () {
     });
     svg += `<path d="${area}" fill="${GAIN}" opacity="0.13" clip-path="url(#${id}u)"/><path d="${area}" fill="${LOSS}" opacity="0.17" clip-path="url(#${id}d)"/>`;
     if (bPath) svg += `<path d="${bPath}" fill="none" stroke="#78716c" stroke-width="1.5" stroke-dasharray="5 3"/>`;
-    svg += `<path d="${aPath}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    svg += `<path d="${aPath}" fill="none" style="stroke:${color}" stroke-width="2" stroke-linejoin="round"/>`;
     for (const m of opts.marks || []) {
       if (m.idx == null || m.idx < 0 || m.idx >= n) continue;
       svg += `<circle cx="${f(xAt(m.idx))}" cy="${f(yAt(points[m.idx].a))}" r="4" style="fill:var(--card)" stroke="${m.type === 'SELL' ? LOSS : GAIN}" stroke-width="2"/>`;
     }
-    svg += `<circle cx="${f(xAt(n - 1))}" cy="${f(yAt(points[n - 1].a))}" r="3.2" fill="${color}"/>`;
+    svg += `<circle cx="${f(xAt(n - 1))}" cy="${f(yAt(points[n - 1].a))}" r="3.2" style="fill:${color}"/>`;
     // 主線的最高／最低點：圓點＋「高／低 數值」；靠邊時改靠左／靠右對齊，放不下就換到點的另一側
     const ex = opts.extremeFmt ? extremes(points.map(p => p.a)) : null;
     if (ex) {
@@ -600,7 +601,7 @@ App.Charts = (function () {
         const above = isHi ? (y - 16 >= 0) : (y + 15 > padT + chartH);
         const anchor = x < padL + 40 ? 'start' : x > padL + chartW - 40 ? 'end' : 'middle';
         const tx = anchor === 'start' ? x - 3 : anchor === 'end' ? x + 3 : x;
-        return `<circle cx="${f(x)}" cy="${f(y)}" r="3.2" fill="${color}" style="stroke:var(--card)" stroke-width="1.5"/>`
+        return `<circle cx="${f(x)}" cy="${f(y)}" r="3.2" style="fill:${color};stroke:var(--card)" stroke-width="1.5"/>`
           + `<text class="ch-mark" x="${f(tx)}" y="${f(above ? y - 7 : y + 14)}" text-anchor="${anchor}">${isHi ? '高' : '低'} ${opts.extremeFmt(points[i].a)}</text>`;
       };
       svg += mark(ex.hi, true) + mark(ex.lo, false);
@@ -635,7 +636,7 @@ App.Charts = (function () {
   }
 
   // ---- 記帳圖表（堆疊月長條、年度收支並排長條）-------------------------------
-  // 顏色一律由呼叫端傳 CSS 變數字串（var(--g-fixed)），淺色／深色主題才會跟著換
+  // 顏色一律由呼叫端傳 CSS 變數字串（var(--g-need)），淺色／深色主題才會跟著換
   function escHtml(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
@@ -813,5 +814,41 @@ App.Charts = (function () {
     };
   }
 
-  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, donutSvg, yearPairs, yearBars };
+  // 淨資產年度正負堆疊：收支結餘／投資／其他各自往零線兩側累加，段間留 1px。
+  function yearStack(container, opts) {
+    opts = opts || {};
+    const rows = opts.rows || [];
+    if (!rows.length) { container.innerHTML = '<div class="chart-empty">資料不足</div>'; return; }
+    const W = chartW(opts), H = opts.height || 240, T = 42, B = 24, L = 16, R = 16, ph = H - T - B;
+    const slot = (W - L - R) / rows.length, bw = Math.round(Math.min(36, slot * 0.62)), compact = slot < 34;
+    const keys = ['sav', 'inv', 'oth'], colors = opts.colors || {};
+    const values = rows.map(r => keys.map(k => { const p = (r.parts || []).find(p => p.key === k); return p ? p.value : 0; }));
+    const pos = values.map(vs => vs.reduce((s, v) => s + Math.max(v, 0), 0));
+    const neg = values.map(vs => vs.reduce((s, v) => s + Math.min(v, 0), 0));
+    const hi = Math.max(0, ...pos), lo = Math.min(0, ...neg), scale = ph / (hi - lo || 1);
+    const Y = v => T + (hi - v) * scale, zero = Y(0);
+    const sign = v => v < 0 ? '−' : '+', color = v => v > 0 ? 'var(--gain)' : v < 0 ? 'var(--loss)' : 'var(--sub)';
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="group" aria-label="每年淨資產漲跌">`;
+    s += `<line class="zero" x1="${L}" x2="${W - R}" y1="${zero}" y2="${zero}"/>`;
+    rows.forEach((r, i) => {
+      const on = String(r.year) === String(opts.sel), x = L + i * slot + (slot - bw) / 2, cx = x + bw / 2;
+      let up = 0, down = 0;
+      s += `<g class="ys-bar${on ? '' : ' off'}" data-year="${escHtml(r.year)}" role="button" tabindex="0" aria-label="${escHtml(r.year)} 年" aria-pressed="${on}">`;
+      values[i].forEach((v, j) => {
+        if (!v) return;
+        const before = v > 0 ? up : down, gap = before ? 1 : 0;
+        const y = v > 0 ? Y(up + v) : Y(down) + gap, h = Math.max(0, Math.abs(v) * scale - gap);
+        s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="2" style="fill:${colors[keys[j]] || 'var(--nw-' + keys[j] + ')'}"/>`;
+        if (v > 0) up += v; else down += v;
+      });
+      const total = sign(r.total) + (Math.abs(r.total) / 10000).toFixed(Math.abs(r.total) < 100000 ? 1 : 0);
+      s += `<text class="ys-total pv" x="${cx}" y="${Y(pos[i]) - (compact ? 8 : 22)}" style="fill:${compact ? color(r.total) : 'var(--text)'}">${total}</text>`;
+      if (!compact && r.pct != null) s += `<text class="ys-pct" x="${cx}" y="${Y(pos[i]) - 8}" style="fill:${color(r.pct)}">${sign(r.pct)}${Math.abs(r.pct).toFixed(0)}%</text>`;
+      s += `<text class="xl${on ? ' on' : ''}" x="${cx}" y="${H - 6}">${escHtml(yearLabel(r.year, slot))}</text>`;
+      s += `<rect class="hit" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/></g>`;
+    });
+    container.innerHTML = s + '</svg>';
+  }
+
+  return { trend, bars, reportColumn, lineChart, compareChart, barChart, dualBars, niceTicks, niceRange, axisLabels, extremes, stackSegments, stackedMonths, donutSvg, yearPairs, yearBars, yearStack };
 })();

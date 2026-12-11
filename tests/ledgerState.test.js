@@ -33,21 +33,21 @@ test('匯入：選錯檔 → 列在 errors、不寫入', () => {
 test('setMapping：重算 by:map、不動 by:user、可還原', () => {
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '健康', n: '魚油', amt: '-1200' }, { mb: '健康', n: '掛號', amt: '-420' }) }]));
   const [a, b] = L.getState().tx;
-  L.updateRecord(b.id, { g: 'daily', s: '健康醫療' });
-  assert.deepEqual(L.setMapping('健康', { k: 'exp', g: 'quality', s: '興趣活動' }), { ok: true, changed: 1 });
+  L.updateRecord(b.id, { g: 'need', s: '保險' });
+  assert.deepEqual(L.setMapping('健康', { k: 'exp', g: 'want', s: '學習與興趣' }), { ok: true, changed: 1 });
   const t = id => L.getState().tx.find(x => x.id === id);
-  assert.deepEqual([t(a.id).s, t(a.id).by, t(b.id).s, t(b.id).by], ['興趣活動', 'map', '健康醫療', 'user']);
+  assert.deepEqual([t(a.id).s, t(a.id).by, t(b.id).s, t(b.id).by], ['學習與興趣', 'map', '保險', 'user']);
   L.setMapping('健康', null);
-  assert.deepEqual([t(a.id).g, t(a.id).s, t(b.id).s], ['daily', '健康保健', '健康醫療']);
+  assert.deepEqual([t(a.id).g, t(a.id).s, t(b.id).s], ['need', '醫療保健', '保險']);
 });
 test('setMapping：把沒對應的分類補上後清掉待確認', () => {
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '寵物', amt: '-70' }) }]));
   assert.equal(L.pending().length, 1);
-  L.setMapping('寵物', { k: 'exp', g: 'daily', s: '家用採購' });
-  assert.deepEqual([L.pending().length, L.getState().tx[0].s], [0, '家用採購']);
+  L.setMapping('寵物', { k: 'exp', g: 'need', s: '家用與個人' });
+  assert.deepEqual([L.pending().length, L.getState().tx[0].s], [0, '家用與個人']);
 });
 test('手動新增、修改、刪除；可能重複會標待確認', () => {
-  const m = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'daily', s: '飲食', n: '午餐', ac: '現金' });
+  const m = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'need', s: '飲食', n: '午餐', ac: '現金' });
   assert.deepEqual([m.src, m.by, m.rv, m.h], ['manual', 'user', 0, undefined]);
   const pv = L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-180' }, { mb: '飲食', amt: '-99' }) }]);
   assert.deepEqual(pv.add.map(r => r.rv), [1, 0]);              // 同日同金額 → 可能和手動那筆重複
@@ -58,8 +58,8 @@ test('手動新增、修改、刪除；可能重複會標待確認', () => {
 test('外幣列沒填台幣金額不能改成計入', () => {
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '購物', amt: '-12.5', cur: 'USD' }) }]));
   const r = L.getState().tx[0];
-  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'special', s: '購物' }), null);
-  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'special', s: '購物', a: 410 }).a, 410);
+  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'want', s: '購物' }), null);
+  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'want', s: '購物', a: 410 }).a, 410);
 });
 test('存不進去（空間不足）→ ok:false、狀態不變', () => {
   const pv = L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-33' }) }]);
@@ -67,15 +67,15 @@ test('存不進去（空間不足）→ ok:false、狀態不變', () => {
   try { assert.deepEqual(L.commitImport(pv), { ok: false, added: 0 }); } finally { localStorage.setItem = orig; }
   assert.equal(L.getState().tx.length, 0);
 });
-test('demoState：一年份假資料，四大類與收入都有', () => {
+test('demoState：一年份假資料，三大類與收入都有', () => {
   const s = L.demoState(2026), m = L.monthSummary(s.tx, '2026-05');
   assert.ok(s.tx.length > 200 && s.imports.length === 1);
-  assert.ok(m.inc > 0 && ['fixed', 'daily', 'quality', 'special'].every(g => m.byGroup[g] > 0));
+  assert.ok(m.inc > 0 && ['need', 'want', 'debt'].every(g => m.byGroup[g] > 0));
   assert.deepEqual(L.demoState(2026).tx.map(t => t.a), s.tx.map(t => t.a));   // 固定種子，每次相同
 });
 
 test('狀態：每次讀取 store，清除記帳不影響投資，清除全部也會清記帳', () => {
-  const empty = { v: 1, tx: [], map: {}, imports: [] };
+  const empty = { v: 2, tx: [], map: {}, imports: [] };
   assert.equal(App.Store.getLedger(), null);
   assert.deepEqual(L.getState(), empty);
   const state = { ...empty, map: { 寵物: { k: 'x' } } };
@@ -138,10 +138,10 @@ test('setMapping：保留原始方向、外幣與排除旗標，未對應特殊�
   assert.deepEqual(L.getState().tx.map(r => [r.id, r.h, r.sg, r.a, r.cur, r.fa]), original);
   L.setMapping('健康', null);
   assert.equal(Object.hasOwn(L.getState().map, '健康'), false);
-  assert.deepEqual(L.getState().tx.slice(0, 2).map(r => [r.k, r.s, r.rv]), [['exp', '健康保健', 0], ['x', '方向不符', 1]]);
-  L.setMapping('__proto__', { k: 'exp', g: 'daily', s: '家用採購' });
+  assert.deepEqual(L.getState().tx.slice(0, 2).map(r => [r.k, r.s, r.rv]), [['exp', '醫療保健', 0], ['x', '方向不符', 1]]);
+  L.setMapping('__proto__', { k: 'exp', g: 'need', s: '家用與個人' });
   assert.equal(Object.hasOwn(L.getState().map, '__proto__'), true);
-  assert.equal(L.getState().tx[4].s, '家用採購');
+  assert.equal(L.getState().tx[4].s, '家用與個人');
 });
 
 test('手動分類才清除待確認；匯入雜湊在編輯與重匯後不變', () => {
@@ -150,7 +150,7 @@ test('手動分類才清除待確認；匯入雜湊在編輯與重匯後不變',
   const r = L.getState().tx[0];
   const edited = L.updateRecord(r.id, { n: '假想寵物店', a: 80, memo: '測試備註' });
   assert.deepEqual([edited.by, edited.rv, edited.h], ['map', 1, r.h]);
-  const classified = L.updateRecord(r.id, { k: 'exp', g: 'daily', s: '家用採購' });
+  const classified = L.updateRecord(r.id, { k: 'exp', g: 'need', s: '家用與個人' });
   assert.deepEqual([classified.by, classified.rv, classified.h], ['user', 0, r.h]);
   assert.equal(L.previewImport([file]).skipped, 1);
   assert.equal(L.updateRecord('missing', { a: 1 }), null);
@@ -163,25 +163,25 @@ test('外幣列的台幣金額必須是正整數，換算後保留原幣資訊',
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '購物', amt: '-12.5', cur: 'USD' }) }]));
   const r = L.getState().tx[0];
   for (const a of [null, 0, -1, 12.5, NaN, Infinity, '410']) {
-    assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'special', s: '購物', a }), null);
+    assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'want', s: '購物', a }), null);
     assert.deepEqual(L.getState().tx[0], r);
   }
-  assert.deepEqual([L.updateRecord(r.id, { k: 'exp', g: 'special', s: '購物', a: 410 }).by, L.pending().length], ['user', 0]);
+  assert.deepEqual([L.updateRecord(r.id, { k: 'exp', g: 'want', s: '購物', a: 410 }).by, L.pending().length], ['user', 0]);
   const saved = L.updateRecord(r.id, { memo: '換算後備註' });
   assert.deepEqual([saved.a, saved.cur, saved.fa], [410, 'USD', 12.5]);
 });
 
 test('寫入失敗不改紀錄、對應或同步標記，所有成功操作才標記 ledger', t => {
   const dirty = t.mock.method(App.Sync, 'markDirty');
-  const manual = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'daily', s: '飲食', n: '假想午餐', ac: '現金' });
+  const manual = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'need', s: '飲食', n: '假想午餐', ac: '現金' });
   const pv = L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-33' }) }]);
   const before = L.getState(), orig = localStorage.setItem;
   localStorage.setItem = () => { throw new Error('quota'); };
   try {
-    assert.equal(App.Store.setLedger({ v: 1, tx: [], map: {}, imports: [] }), false);
+    assert.equal(App.Store.setLedger({ v: 2, tx: [], map: {}, imports: [] }), false);
     assert.deepEqual(L.commitImport(pv), { ok: false, added: 0 });
     assert.deepEqual(L.setMapping('飲食', { k: 'x' }), { ok: false, changed: 0 });
-    assert.equal(L.addManual({ d: '2026-11-06', a: 20, k: 'exp', g: 'daily', s: '飲食' }), null);
+    assert.equal(L.addManual({ d: '2026-11-06', a: 20, k: 'exp', g: 'need', s: '飲食' }), null);
     assert.equal(L.updateRecord(manual.id, { a: 200 }), null);
     assert.equal(L.deleteRecord(manual.id), false);
     L.clearAll();
@@ -221,21 +221,21 @@ test('demoState：完整狀態可重現、不讀時鐘或亂數、不寫入並�
   for (let month = 1; month <= 12; month++) {
     const ym = '2024-' + String(month).padStart(2, '0'), summary = L.monthSummary(demo.tx, ym);
     assert.equal(L.monthComplete(ym, cov), true);
-    assert.ok(summary.inc > 0 && ['fixed', 'daily', 'quality', 'special'].every(g => summary.byGroup[g] > 0));
+    assert.ok(summary.inc > 0 && ['need', 'want', 'debt'].every(g => summary.byGroup[g] > 0));
   }
 });
 
 test('setMapping：四捨五入為零仍依 sg 保留原始方向', () => {
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-0.4' }, { mb: '薪資', amt: '0.4' }, { mb: '飲食', amt: '0' }) }]));
-  L.setMapping('飲食', { k: 'exp', g: 'daily', s: '家用採購' });
+  L.setMapping('飲食', { k: 'exp', g: 'need', s: '家用與個人' });
   L.setMapping('薪資', null);
   assert.deepEqual(L.getState().tx.map(r => [r.a, r.sg, r.k, r.s, r.rv]), [
-    [0, -1, 'exp', '家用採購', 0], [0, 1, 'inc', '薪資', 0], [0, 0, 'x', '方向不符', 1],
+    [0, -1, 'exp', '家用與個人', 0], [0, 1, 'inc', '薪資', 0], [0, 0, 'x', '方向不符', 1],
   ]);
 });
 
 test('編輯台幣收支不能清空金額，失敗時保留原紀錄', () => {
-  const r = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'daily', s: '飲食' });
+  const r = L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'need', s: '飲食' });
   for (const a of [null, undefined, NaN, Infinity, 0, -1, 0.1]) {
     assert.equal(L.updateRecord(r.id, { a }), null);
     assert.deepEqual(L.getState().tx[0], r);
@@ -246,9 +246,9 @@ test('缺幣別仍按外幣待確認處理，改對應不能當成台幣', () =>
   const text = csv({ mb: '購物', amt: '-12.5', cur: 'USD' }).replace(',USD,', ',,');
   L.commitImport(L.previewImport([{ name: 'a.csv', text }]));
   const r = L.getState().tx[0];
-  L.setMapping('購物', { k: 'exp', g: 'special', s: '電子產品' });
+  L.setMapping('購物', { k: 'exp', g: 'want', s: '3C 與家電' });
   assert.deepEqual([L.getState().tx[0].k, L.getState().tx[0].s, L.getState().tx[0].rv], ['x', '外幣', 1]);
-  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'special', s: '電子產品' }), null);
+  assert.equal(L.updateRecord(r.id, { k: 'exp', g: 'want', s: '3C 與家電' }), null);
 });
 
 test('previewImport：分類列照對應表呈現；被排除、外幣、方向不符的列另外計數', () => {
@@ -258,7 +258,7 @@ test('previewImport：分類列照對應表呈現；被排除、外幣、方向�
   assert.deepEqual(pv.counts, { exp: 1, inc: 0, x: 5 });
   assert.deepEqual(pv.excl, { flagged: 2, foreign: 1, mismatch: 1 });
   assert.deepEqual(pv.cats, [
-    { mb: '購物', k: 'exp', g: 'special', s: '購物', n: 1, total: 900, mapped: true },      // 第一筆是外幣也不影響
+    { mb: '購物', k: 'exp', g: 'want', s: '購物', n: 1, total: 900, mapped: true },      // 第一筆是外幣也不影響
     { mb: '繳信用卡費', k: 'x', g: null, s: '繳信用卡費', n: 1, total: 500, mapped: true },
   ]);                                                                                         // 旅遊、飲食沒有照對應走的列 → 不列出
 });
@@ -274,15 +274,15 @@ test('刪除匯入的紀錄只改成不計入，重匯不會再跑出來；手�
   assert.equal(L.monthSummary(L.getState().tx, '2026-11').exp, b.a);
   const again = L.previewImport([f]);
   assert.deepEqual([again.add.length, again.skipped], [0, 2]);
-  const m = L.addManual({ d: '2026-11-06', a: 10, k: 'exp', g: 'daily', s: '飲食' });
+  const m = L.addManual({ d: '2026-11-06', a: 10, k: 'exp', g: 'need', s: '飲食' });
   assert.equal(L.deleteRecord(m.id), true);
   assert.equal(L.getState().tx.length, 2);
 });
 test('setMapping 不清掉「可能重複」旗標', () => {
-  L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'daily', s: '飲食', n: '午餐' });
+  L.addManual({ d: '2026-11-05', a: 180, k: 'exp', g: 'need', s: '飲食', n: '午餐' });
   L.commitImport(L.previewImport([{ name: 'a.csv', text: csv({ mb: '飲食', amt: '-180' }) }]));
   const imp = () => L.getState().tx.find(r => r.src === 'mb');
   assert.equal(imp().rv, 1);
-  L.setMapping('飲食', { k: 'exp', g: 'daily', s: '家用採購' });
-  assert.deepEqual([imp().s, imp().rv], ['家用採購', 1]);
+  L.setMapping('飲食', { k: 'exp', g: 'need', s: '家用與個人' });
+  assert.deepEqual([imp().s, imp().rv], ['家用與個人', 1]);
 });

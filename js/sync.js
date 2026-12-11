@@ -72,19 +72,23 @@ App.Sync = (function () {
     catch (e) { return false; }
   }
 
-  // 記帳保留原始 JSON 字串；格式錯誤不能當成「雲端沒有檔案」而覆蓋掉。
+  // 記帳格式錯誤不能當成「雲端沒有檔案」；舊分類先遷移，未變動的 v2 保留原始 JSON 字串。
   function parseLedgerData(data) {
     if (typeof data !== 'string') throw new Error('Invalid ledger data');
     const state = JSON.parse(data);
-    if (state != null && (state.v !== 1 || !Array.isArray(state.tx))) throw new Error('Invalid ledger state');
+    if (state != null && (![1, 2].includes(state.v) || !Array.isArray(state.tx))) throw new Error('Invalid ledger state');
     return state;
   }
-  function getLedgerData() {
-    const data = localStorage.getItem('dives_ledger');
-    parseLedgerData(data);
-    return data;
+  function migrateLedgerData(data) {
+    const state = parseLedgerData(data), next = App.Ledger.migrateState(state);
+    return next === state ? data : JSON.stringify(next);
   }
-  function applyLedgerData(data) { parseLedgerData(data); localStorage.setItem('dives_ledger', data); }
+  function getLedgerData() {
+    const data = localStorage.getItem('dives_ledger'), next = migrateLedgerData(data);
+    if (next !== data) localStorage.setItem('dives_ledger', next);
+    return next;
+  }
+  function applyLedgerData(data) { localStorage.setItem('dives_ledger', migrateLedgerData(data)); }
   function hasLocalLedger() {
     const data = localStorage.getItem('dives_ledger');
     const state = data == null ? null : parseLedgerData(data);
@@ -129,7 +133,7 @@ App.Sync = (function () {
     if (strict) {
       const remote = JSON.parse(content);
       if (!remote || remote.app !== 'dives-ledger' || remote.version !== 1 || !Number.isFinite(remote.updatedAt)) throw new Error('Invalid ledger document');
-      parseLedgerData(remote.data);
+      remote.data = migrateLedgerData(remote.data);
       return remote;
     }
     try { return JSON.parse(content); } catch (e) { return null; }

@@ -3,7 +3,7 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v191';
+  App.VERSION = 'v192';
 
   const TAB_ORDER = ['assets', 'portfolio', 'report', 'ledger', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產

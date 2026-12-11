@@ -887,6 +887,32 @@ App.Calc = (function () {
     return noWindow ? withChange : withChange.slice(-N); // 指定區間(YTD/自選)→ 顯示全部桶，不套最後N筆視窗
   }
 
+  // 淨資產逐年拆解（純函式）：首年從首筆起算，之後接前一有資料年度的末筆。
+  // 回呼的起日不含當天；null 表示首年含首筆當天，實際起日仍保留在 from。
+  function netWorthYearly(snaps, cl, opts) {
+    cl = cl || {}; opts = opts || {};
+    const sorted = (snaps || []).filter(s => s && s.date).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    const byYear = new Map();
+    for (const s of sorted) byYear.set(+s.date.slice(0, 4), s);
+    const nw = s => s.netWorth != null ? s.netWorth : (s.totalMarketValueTwd != null ? s.totalMarketValueTwd : (s.netAsset || 0)) + (cl.cashTwd || 0) - (cl.liabTwd || 0);
+    const stockR = s => (s.realizedPnl || 0) - (s.futRealizedPnl || 0);
+    const stockU = s => (s.unrealizedPnl || 0) - (s.futUnrealizedTwd || 0);
+    const futures = s => (s.futRealizedPnl || 0) + (s.futUnrealizedTwd || 0);
+    let prev = null;
+    return [...byYear].map(([year, last]) => {
+      const base = prev || sorted[0], partialStart = !prev, from = partialStart ? null : base.date;
+      const start = nw(base), end = nw(last), change = end - start;
+      const div = opts.dividends ? opts.dividends(from, last.date) : 0;
+      const ledger = opts.ledger ? opts.ledger(from, last.date) : null;
+      const inc = ledger == null ? null : ledger.inc, exp = ledger == null ? null : ledger.exp, sav = ledger == null ? 0 : inc - exp;
+      const realized = stockR(last) - stockR(base), unrealized = stockU(last) - stockU(base), fut = futures(last) - futures(base);
+      const inv = realized + unrealized + div + fut, oth = change - sav - inv;
+      prev = last;
+      return { year, from: base.date, to: last.date, partialStart, start, end, change,
+        pct: Math.abs(start) < 1e-9 ? null : change / Math.abs(start) * 100, inc, exp, sav, realized, unrealized, div, fut, inv, oth };
+    });
+  }
+
   // 群組每日市值序列（依交易 + 成員歷史收盤回推；美股/加密 ×匯率）
   // symbols: 群組成員代碼；hist: { code:[{date,close}] }；回傳 [{date, mv}]（升冪、延伸到今天）
   function buildGroupSeries(symbols, hist, fxRate) {
@@ -1446,7 +1472,7 @@ App.Calc = (function () {
     addTransaction, updateTransaction, deleteTransaction, recomputeRealized, realizedByTxId, firstOversell,
     addStockDividend, addSplit, splitLabel, pendingSplits, skipSplit, normalizeSplits, dividendsTotalTwd, dividendsBetween, dividendsUpTo, addDividend, updateDividend, deleteDividend, sharesHeldBefore,
     deleteSymbol, saveTodaySnapshot, makeSnapshot, rebuildSnapshots, assetsSummary, leverageSummary, allocation, calendarPnl, groupCalendarPnl, groupPnl, symbolSeries, fxFn, capitalBase, athInfo, txCashDelta, cashLiabTwd,
-    netWorthBuckets, findAbsurdFees, repairFees, buildGroupSeries, tradingStats, scopedStats, xirrRate, buildXirrFlows, portfolioXirr,
+    netWorthBuckets, netWorthYearly, findAbsurdFees, repairFees, buildGroupSeries, tradingStats, scopedStats, xirrRate, buildXirrFlows, portfolioXirr,
     recurringDueDates, isoAddDays, priceOnOrBefore, planFee, applyLiabilityPayment, investedBetween, feesSummary,
   };
 })();

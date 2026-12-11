@@ -20,7 +20,7 @@ App.ViewsLedger = (function () {
   const pad2 = n => String(n).padStart(2, '0');
   const NONE = 'none';
   // 磚塊上的兩字短標（樣稿同款；沒列的取前兩字）
-  const SHORT = { 社區管理費: '管理', 健康醫療: '醫療', 個人照護: '照護', 日常服飾: '服飾', 運動健身: '健身', 健康保健: '保健', 高級餐廳: '餐廳', 電子產品: '3C', 家具及家電: '家電', 運動及戶外裝備: '裝備', 特殊醫療: '特醫', 電信及網路費: '電信' };
+  const SHORT = { 水電通訊: '水電', 家用與個人: '家用', 醫療保健: '醫療', 稅金與規費: '稅費', 現金消費: '現金', '3C 與家電': '3C', 學習與興趣: '學習' };
 
   // 畫面狀態；切到別的分頁再回來時由 reset 清掉
   const PAGE = 300;   // 明細一次畫這麼多列，「顯示更多」每次再加這麼多，免得一次塞幾千個節點
@@ -36,8 +36,8 @@ App.ViewsLedger = (function () {
 
   const mdOf = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
 
-  // 大類 id 會進 style 屬性；只有四個已知值才組成 CSS 變數，其餘（含被竄改的備份資料）一律用未分類色
-  const gvar = g => ['fixed', 'daily', 'quality', 'special'].includes(g) ? `var(--g-${g})` : 'var(--chev)';
+  // 大類 id 會進 style 屬性；只有已知值才組成 CSS 變數，其餘（含被竄改的備份資料）一律用未分類色
+  const gvar = g => L.GROUPS.some(x => x.id === g) ? `var(--g-${g})` : 'var(--chev)';
 
   function groupInfo(g) {
     if (g === NONE) return { id: NONE, name: L.UNCAT, color: 'var(--chev)' };
@@ -112,7 +112,7 @@ App.ViewsLedger = (function () {
       const r = x.s, bal = r.inc - r.exp, y = yearChange(r, x.cmp);
       return `<button ${attrs}>${yearCell(x)}${cell(r.inc, yPct(y.inc))}${cell(r.exp, yPct(y.exp))}${cell(bal, yAmt(y.bal))}<span>${r.inc ? Math.round(bal / r.inc * 100) + '%' : '—'}</span></button>`;
     }).join('');
-    return `<div class="card pad0 lg-table lg-summary"><div class="lg-table-head"><span>年</span><span>收入</span><span>支出</span><span>存下</span><span>儲蓄率</span></div><div class="lg-table-body">${summary}</div></div>`;
+    return `<div class="card pad0 lg-table lg-summary"><div class="lg-table-head"><span>年</span><span>收入</span><span>支出</span><span>結餘</span><span>結餘率</span></div><div class="lg-table-body">${summary}</div></div>`;
   }
 
   function homeHtml(m) {
@@ -127,7 +127,7 @@ App.ViewsLedger = (function () {
   }
 
   const ALL_CATS = () => [...L.GROUPS.map(g => g.id), NONE];
-  // 每月支出的分類鈕：四大類，有未分類金額時多一顆；至少一顆被選
+  // 每月支出的分類鈕：三大類，有未分類金額時多一顆；至少一顆被選
   const visCats = r => ALL_CATS().filter(g => g !== NONE || (r && r.byGroup[NONE] > 0));
   const INC_P = [100, 60, 35, 20];
   const incColor = i => `color-mix(in srgb, var(--c-inc) ${INC_P[Math.min(i, INC_P.length - 1)]}%, var(--card))`;
@@ -207,7 +207,7 @@ App.ViewsLedger = (function () {
     if (lv.tab === 'list') return html + listHtml();
     if (!m.r) return html + '<div class="card empty">這一年的資料不滿一個完整的月份</div>';
     const r = m.r, bal = r.inc - r.exp;
-    html += `<div class="lg-tiles">${tileHtml('收入', r.inc)}${tileHtml('支出', r.exp)}${tileHtml('存下' + (r.inc ? ' ' + Math.round(bal / r.inc * 100) + '%' : ''), bal)}</div>`;
+    html += `<div class="lg-tiles">${tileHtml('收入', r.inc)}${tileHtml('支出', r.exp)}${tileHtml('結餘' + (r.inc ? ' ' + Math.round(bal / r.inc * 100) + '%' : ''), bal)}</div>`;
     return html + incomeCardHtml(r) + pieCardHtml(r) + monthsCardHtml(m);
   }
 
@@ -456,6 +456,7 @@ App.ViewsLedger = (function () {
     if (!t) return { label: '還沒對應', color: 'var(--accent)', none: true };
     if (t.k === 'x') return { label: '不計入', color: 'var(--chev)' };
     if (t.k === 'inc') return { label: '收入 › ' + t.s, color: 'var(--c-inc)' };
+    if (!L.GROUPS.some(k => k.id === t.g)) return { label: t.s || L.UNCAT, color: 'var(--chev)' };   // 舊版對不到的分類 → 未分類
     return { label: groupInfo(t.g).name + ' › ' + t.s, color: groupInfo(t.g).color };
   }
 
@@ -503,7 +504,7 @@ App.ViewsLedger = (function () {
       + `<div class="hint" style="margin-top:0">完全照 Moneybook 的分類來分。改了對應，會套用到所有沒有手動改過的紀錄。</div>`;
   }
 
-  // 選擇面板：四大類細項、收入類型、不計入、還原預設
+  // 選擇面板：三大類細項、收入類型、不計入、還原預設
   function openMapPicker(mb, onDone) {
     const st = L.getState(), cur = L.resolveMap(mb, st.map);
     const sp = (attrs, label, on, gc) => `<span ${attrs} class="${on ? 'on' : ''}" style="--gc:${gc}" role="button" tabindex="0">${esc(label)}</span>`;

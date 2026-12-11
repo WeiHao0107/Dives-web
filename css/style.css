@@ -10,8 +10,18 @@
   --glass: rgba(250,250,249,0.92); --pop: rgba(255,255,255,0.96);
   --toast-bg: rgba(28,25,23,0.92); --toast-text: #fff;
   --chev: #C4C0BC; --cash-ink: #2E7D32;
-  --g-fixed: #4A82C8; --g-daily: #DE9526; --g-quality: #6D5FD5; --g-special: #1FA39A;
-  --c-inc: #17805C; --c-exp: #E8823C;
+  --g-need: #4E79A7; --g-want: #F28E2B; --g-debt: #76B7B2;
+  --c-inc: #5BA89E; --c-exp: #F28E2B;
+  --nw-sav: var(--g-need); --nw-inv: var(--g-want); --nw-oth: #B4B2A9;
+  /* 圖表色（投資／資產／報表／期貨頁；JS 以 var(--ch-*) 引用，深色主題在下方覆寫） */
+  --ch-us: #4E79A7; --ch-tw: #F28E2B; --ch-crypto: #B07AA1; --ch-total: #5BA89E;
+  --ch-nw: #4E79A7; --ch-cash: #5BA89E; --ch-invest: #B07AA1; --ch-liab: #F28E2B; --ch-fut: #EDC948;
+  --ch-mv: #4E79A7; --ch-cost: #BAB0AC; --ch-in: #4E79A7; --ch-pl: #76B7B2; --ch-rep: #4E79A7;
+  /* 資產分類卡的文字墨色（文字比色塊需要更高對比） */
+  --ch-cash-ink: #3F857B; --ch-invest-ink: #8E5A80; --ch-fut-ink: #A8861A; --ch-liab-ink: #C26A12;
+  /* 持股分布甜甜圈：9 格＋其他 */
+  --al-1: #4E79A7; --al-2: #F28E2B; --al-3: #76B7B2; --al-4: #59A14F; --al-5: #EDC948;
+  --al-6: #B07AA1; --al-7: #FF9DA7; --al-8: #9C755F; --al-9: #D4695F; --al-other: #BAB0AC;
   --radius: 14px;
   --header-h: 52px; --tab-h: 58px;
   color-scheme: light;
@@ -26,8 +36,15 @@
   --glass: rgba(20,19,18,0.90); --pop: rgba(40,38,35,0.97);
   --toast-bg: rgba(245,245,244,0.95); --toast-text: #1C1917;
   --chev: #57534E; --cash-ink: #5BBF6A;
-  --g-fixed: #4F86DE; --g-daily: #C4862A; --g-quality: #8B7FE8; --g-special: #1F9A91;
-  --c-inc: #1F7F5A; --c-exp: #D9772F;
+  --g-need: #3A6DB5; --g-want: #6F9FE0; --g-debt: #B5D0F0;
+  --c-inc: #6F9FE0; --c-exp: #9A9085;
+  --nw-sav: var(--g-need); --nw-inv: var(--g-want); --nw-oth: #6B665F;
+  --ch-us: #3A6DB5; --ch-tw: #6F9FE0; --ch-crypto: #B5D0F0; --ch-total: #9A9085;
+  --ch-nw: #6F9FE0; --ch-cash: #B5D0F0; --ch-invest: #6F9FE0; --ch-liab: #9A9085; --ch-fut: #6F9FE0;
+  --ch-mv: #6F9FE0; --ch-cost: #9A9085; --ch-in: #3A6DB5; --ch-pl: #B5D0F0; --ch-rep: #6F9FE0;
+  --ch-cash-ink: #B5D0F0; --ch-invest-ink: #6F9FE0; --ch-fut-ink: #6F9FE0; --ch-liab-ink: #B5ADA2;
+  --al-1: #5B8DC4; --al-2: #E8893A; --al-3: #74C2B3; --al-4: #6BB55F; --al-5: #D9BC4A;
+  --al-6: #C48FB6; --al-7: #EE95A2; --al-8: #B08A72; --al-9: #D4695F; --al-other: #6B665F;
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -478,6 +495,20 @@ input, select { font-family: inherit; font-size: 15px; }
 .nw-num { font-size: clamp(24px, 9.2vw, 36px); font-weight: 800; letter-spacing: -0.5px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nw-open { flex: 1 1 auto; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .nw-open:active { opacity: 0.6; }
+#nw-trend-btn { margin-right: 8px; }
+/* 淨資產年度拆解：三張卡隨整頁捲動，金額沿用 .pv 遮罩 */
+.nw-y-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--sub); font-size: 12px; margin: 12px 0 4px; }
+.nw-y-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+#nw-year-chart svg { display: block; }
+.nw-y-head, .nw-y-total, .nw-y-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.nw-y-head { flex-wrap: wrap; font-size: 15px; font-weight: 700; }
+.nw-y-head > div { margin-left: auto; }
+.nw-y-head > div, .nw-y-total > .pv, .nw-y-row > .pv { white-space: nowrap; }
+.nw-y-sub { color: var(--sub); font-size: 12px; margin-top: 7px; line-height: 1.7; }
+.nw-y-group { border-top: 1px solid var(--divider); padding-top: 12px; margin-top: 12px; }
+.nw-y-total { font-size: 14px; font-weight: 700; }
+.nw-y-row { color: var(--sub); font-size: 13px; margin-top: 8px; padding-left: 14px; }
+.nw-y-row .pv { font-weight: 600; }
 .nw-day { font-size: 14px; font-weight: 700; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nw-stats { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider); }
 .nw-stats .ns { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
@@ -496,23 +527,23 @@ input, select { font-family: inherit; font-size: 15px; }
 .as-hsummary { display: block; font-size: 12px; color: var(--sub); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-hdate { display: block; font-size: 11px; color: var(--sub); margin-top: 3px; }
 .as-total { font-size: 19px; font-weight: 800; }
-.as-head[data-cat="cash"] .as-total { color: var(--cash-ink); }
-.as-head[data-cat="invest"] .as-total { color: #6D5FD5; }
+.as-head[data-cat="cash"] .as-total { color: var(--ch-cash-ink); }
+.as-head[data-cat="invest"] .as-total { color: var(--ch-invest-ink); }
 .as-head[data-cat="liab"] .as-total { color: var(--gain, #E53935); }
-/* 展開：淡色底 + 保留彩色左邊框（不再整條填滿飽和色，較精緻）*/
-.as-head.open.oc-green { background: rgba(52,199,89,0.12); }
-.as-head.open.oc-purple { background: var(--accent-soft); }
-.as-head.open.oc-blue { background: rgba(142,155,239,0.17); }
-.as-head.open.oc-green:active { background: rgba(52,199,89,0.2); }
-.as-head.open.oc-purple:active { background: rgba(109,95,213,0.22); }
-.as-head.open.oc-blue:active { background: rgba(142,155,239,0.27); }
-/* 投資頁市場卡（台股橙 / 美股藍 / 加密紫） */
-.as-head.open.oc-tw { background: rgba(232,130,60,0.10); }
-.as-head.open.oc-us { background: rgba(74,130,200,0.10); }
-.as-head.open.oc-cr { background: rgba(155,89,208,0.10); }
-.as-head.open.oc-tw:active { background: rgba(232,130,60,0.18); }
-.as-head.open.oc-us:active { background: rgba(74,130,200,0.18); }
-.as-head.open.oc-cr:active { background: rgba(155,89,208,0.18); }
+/* 展開：淡色底 + 保留彩色左邊框（不再整條填滿飽和色，較精緻）。底色跟圖表同一組 --ch-* 變數 */
+.as-head.open.oc-green { background: color-mix(in srgb, var(--ch-cash) 12%, transparent); }
+.as-head.open.oc-purple { background: color-mix(in srgb, var(--ch-invest) 13%, transparent); }
+.as-head.open.oc-blue { background: color-mix(in srgb, var(--ch-liab) 17%, transparent); }
+.as-head.open.oc-green:active { background: color-mix(in srgb, var(--ch-cash) 20%, transparent); }
+.as-head.open.oc-purple:active { background: color-mix(in srgb, var(--ch-invest) 22%, transparent); }
+.as-head.open.oc-blue:active { background: color-mix(in srgb, var(--ch-liab) 27%, transparent); }
+/* 投資頁市場卡（台股 / 美股 / 加密） */
+.as-head.open.oc-tw { background: color-mix(in srgb, var(--ch-tw) 10%, transparent); }
+.as-head.open.oc-us { background: color-mix(in srgb, var(--ch-us) 10%, transparent); }
+.as-head.open.oc-cr { background: color-mix(in srgb, var(--ch-crypto) 10%, transparent); }
+.as-head.open.oc-tw:active { background: color-mix(in srgb, var(--ch-tw) 18%, transparent); }
+.as-head.open.oc-us:active { background: color-mix(in srgb, var(--ch-us) 18%, transparent); }
+.as-head.open.oc-cr:active { background: color-mix(in srgb, var(--ch-crypto) 18%, transparent); }
 .mk-nameline { display: flex; align-items: baseline; gap: 8px; }
 .mk-nameline .as-name { display: inline; }
 .mk-count { font-size: 12px; color: var(--sub); font-weight: 500; white-space: nowrap; }
@@ -742,7 +773,7 @@ input, select { font-family: inherit; font-size: 15px; }
 .toast-error { background: rgba(229,57,53,0.95); }
 
 /* ---- 期貨 ---- */
-.as-head[data-cat="fut"] .as-total { color: #E5A322; }
+.as-head[data-cat="fut"] .as-total { color: var(--ch-fut-ink); }
 .fx-kpi { display: flex; gap: 6px; }
 .fx-kpi .k { flex: 1; text-align: center; padding: 4px 0 2px; min-width: 0; }
 .fx-kpi .k + .k { border-left: 1px solid var(--divider); }
@@ -758,7 +789,7 @@ input, select { font-family: inherit; font-size: 15px; }
 .fx-dist .d b { display: block; font-size: 15px; color: var(--text); margin-top: 1px; }
 .fx-pos { display: flex; align-items: center; gap: 12px; padding: 13px 14px; margin-bottom: 10px; cursor: pointer; }
 .fx-pos:active { background: var(--soft); }
-.fx-pos .lots { flex: none; width: 44px; height: 44px; border-radius: 12px; background: rgba(229,163,34,.16); color: #E5A322; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.fx-pos .lots { flex: none; width: 44px; height: 44px; border-radius: 12px; background: color-mix(in srgb, var(--ch-fut) 16%, transparent); color: var(--ch-fut-ink); font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; }
 .fx-actions { display: flex; gap: 8px; margin: 2px 0 12px; }
 .fx-actions .btn { flex: 1; padding: 10px 6px; font-size: 13px; }
 .fx-rec .tx-row { cursor: pointer; }
@@ -772,9 +803,9 @@ input, select { font-family: inherit; font-size: 15px; }
 .lev-kv b { font-weight: 700; white-space: nowrap; }
 .lev-kv.tot { border-bottom: 0; font-size: 16px; margin-top: 2px; }
 /* 倉位頁期貨卡 */
-.as-head.open.oc-fut { background: rgba(229,163,34,0.12); }
-.as-head.open.oc-fut:active { background: rgba(229,163,34,0.2); }
-.pf-fut-foot { justify-content: space-between; font-size: 12px; color: var(--sub); background: rgba(229,163,34,0.07); }
+.as-head.open.oc-fut { background: color-mix(in srgb, var(--ch-fut) 12%, transparent); }
+.as-head.open.oc-fut:active { background: color-mix(in srgb, var(--ch-fut) 20%, transparent); }
+.pf-fut-foot { justify-content: space-between; font-size: 12px; color: var(--sub); background: color-mix(in srgb, var(--ch-fut) 7%, transparent); }
 .pf-fut-foot b { color: var(--text); }
 
 /* ── 倉位頁持股分布卡 ── */
@@ -924,6 +955,11 @@ svg .avg-t { font-size: 9.5px; fill: var(--primary); font-weight: 700; text-anch
 svg .hit { cursor: pointer; }
 svg .vl { font-size: 9.5px; font-weight: 700; fill: var(--text); text-anchor: middle; }
 svg .vl.off { fill: var(--sub); font-weight: 600; }
+svg .ys-bar { cursor: pointer; }
+svg .ys-bar.off { opacity: .45; }
+svg .ys-bar:focus-visible .hit { stroke: var(--accent); stroke-width: 2; }
+svg .ys-total, svg .ys-pct { font-size: 10px; text-anchor: middle; }
+svg .ys-total { font-weight: 700; }
 /* 每月圖：數字加一圈卡片底色的描邊，壓到平均線時線會被遮住、字仍清楚 */
 #lg-mchart svg .vl { paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .chart-legend.wrap { flex-wrap: wrap; gap: 4px 12px; padding: 8px 2px 0; }
