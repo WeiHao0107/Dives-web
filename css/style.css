@@ -70,7 +70,7 @@ input, select { font-family: inherit; font-size: 15px; }
 
 /* ---- View（無頂欄：直接從安全區開始）---- */
 .view {
-  position: absolute; top: env(safe-area-inset-top);
+  position: absolute; top: calc(env(safe-area-inset-top) + 10px);   /* 避開 iOS 26 狀態列的霧化帶 */
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
   left: 0; right: 0; display: flex; flex-direction: column; overflow: hidden;
 }
@@ -1043,7 +1043,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-tiles > div { padding: 5px 3px 6px; border-radius: 10px; background: var(--soft); }
 .lg-tile-label { font-size: 11.5px; line-height: 1.25; color: var(--sub); }
 .lg-tile-amount { font-size: 16px; line-height: 1.25; font-weight: 800; white-space: nowrap; margin-top: 1px; }
-.lg-fit > .lg-chart { flex: none; height: 300px; display: flex; flex-direction: column; padding: 12px; }
+.lg-fit > .lg-chart { flex: none; height: 290px; display: flex; flex-direction: column; padding: 12px; }
 .lg-chart .card-h { flex: none; margin-bottom: 6px; }
 .lg-chart #ly-chart { flex: 1; min-height: 0; position: relative; }
 .lg-chart #ly-chart > svg { position: absolute; inset: 0 0 22px; width: 100%; height: calc(100% - 22px); }
@@ -1070,7 +1070,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-pie-row b { flex: 1; font-weight: 600; }
 .lg-pie-row small { width: 38px; text-align: right; font-size: 11.5px; color: var(--sub); }
 .lg-pie-row .pv { width: 58px; text-align: right; font-weight: 700; white-space: nowrap; }
-.lg-fit > .lg-months { flex: none; height: 310px; display: flex; flex-direction: column; padding: 12px; }
+.lg-fit > .lg-months { flex: none; height: 300px; display: flex; flex-direction: column; padding: 12px; }
 .lg-months .card-h { flex: none; margin-bottom: 6px; }
 .lg-mtotal { font-size: 12px; color: var(--sub); }
 .lg-mkind .seg-btn { padding: 4px 10px; font-size: 12.5px; }
@@ -1081,7 +1081,7 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-scope-chart .card-h { margin-bottom: 2px; }
 .lg-fit > .lg-subs { flex: none; display: flex; flex-direction: column; overflow: hidden; }
 .lg-subs .list-h { flex: none; }
-.lg-subs-body { height: var(--subs-h, 280px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.lg-subs-body { height: var(--subs-h, 270px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .lg-tolist { display: block; width: 100%; }
 .lg-mtotal .pv { color: var(--text); font-weight: 700; }
 .lg-mcats { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }
