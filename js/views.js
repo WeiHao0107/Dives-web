@@ -608,7 +608,7 @@ App.Views = (function () {
       pf.catChart = t.dataset.trend; portfolio(root);
     }));
     root.querySelectorAll('.pf-row').forEach(r =>
-      r.addEventListener('click', () => { pf.detailSym = r.dataset.sym; as.stk.range = { range: 'all', from: null, to: null }; portfolio(root); }));
+      r.addEventListener('click', () => { pf.detailSym = r.dataset.sym; portfolio(root); }));
     bindAllocCard(root, {
       toggle: () => S.setAllocUi({ open: !S.getAllocUi().open }), setBy: v => S.setAllocUi({ by: v }),
       getSel: () => pf.allocSel, setSel: k => { pf.allocSel = k; }, rerender: () => portfolio(root),
@@ -1410,11 +1410,17 @@ App.Views = (function () {
   const as = { openCat: null, detailGroup: null, groupAllocSel: null, detailFut: false, detailAsc: false, catChart: null, nw: { year: null },
     metricChart: { metric: 'net', year: new Date().getFullYear() },
     groupTrend: null, gt: { metric: 'line', year: new Date().getFullYear() }, gtCache: null,
-    detailSym: null, stk: { mode: 'value', cache: {}, loading: null, error: null, range: { range: 'all', from: null, to: null } } };
+    detailSym: null, stk: { mode: 'value', cache: {}, loading: null, error: null, range: null } };
   // 個股頁：mode＝value(市值與成本)｜price(股價與均價)；cache＝{ 代號: { key, data, asOf, stale } }（這次使用期間各檔的走勢）；
-  //   range＝走勢範圍（個股頁自己的，預設全部，進到個股頁時重設）
-  // 淨資產／投資／群組／期貨走勢圖共用的範圍：預設全部，只在這次使用期間有效（不保存）
-  const chartRange = { range: 'all', from: null, to: null };
+  //   range＝走勢範圍（與其他走勢圖共用 chartRange）
+  // 所有走勢圖（淨資產／投資／群組／期貨／個股）共用的範圍：預設年初至今，存在本機（記住上次的選擇與起始日）
+  const chartRange = S.getChartRange();
+  as.stk.range = chartRange;
+  function applyChartRange(r) {
+    Object.assign(chartRange, r);
+    if (r.range === 'custom' && r.from) chartRange.lastFrom = r.from;
+    S.setChartRange(chartRange);
+  }
 
   // 時間區間過濾（供淨資產圖 / 群組圖）：spec = {range:'all'|'ytd'|'custom', from, to}；items 皆有 .date
   function applyRange(items, spec) {
@@ -1461,7 +1467,7 @@ App.Views = (function () {
     const RG = [['all', '全部'], ['ytd', '年初至今'], ['custom', '選擇日期']];
     const body = `<div class="seg seg-wide" id="sr-range" style="display:flex">${RG.map(([k, l]) => `<button class="seg-btn ${pick === k ? 'active' : ''}" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="range-dates" id="sr-dates" style="${pick === 'custom' ? '' : 'display:none'}">
-        <input type="date" class="input" id="sr-from" value="${cur.from || firstDate || today}" max="${today}"><span>至</span><input type="date" class="input" id="sr-to" value="${cur.to || today}">
+        <input type="date" class="input" id="sr-from" value="${cur.from || cur.lastFrom || firstDate || today}" max="${today}"><span>至</span><input type="date" class="input" id="sr-to" value="${cur.to || today}">
       </div>`;
     const ov = UI.openSheet('走勢範圍', body, '<button class="btn btn-ghost" id="sr-cancel">取消</button><button class="btn btn-primary" id="sr-ok">套用</button>');
     ov.querySelectorAll('#sr-range .seg-btn').forEach(b => b.addEventListener('click', () => {
@@ -1488,7 +1494,7 @@ App.Views = (function () {
   function bindYearControl(root, spec, id, rerender) {
     root.querySelectorAll(`#${id}-year .chip`).forEach(b => b.addEventListener('click', () => { spec.year = +b.dataset.v; rerender(); }));
   }
-  // spec 為各走勢圖頁共用的 chartRange（預設全部；只在這次使用期間有效，不保存）。
+  // spec 為各走勢圖頁共用的 chartRange（預設年初至今；存在本機）。
   //   在圖表（#<id>-chart）正上方插入一個不佔高度的定位點，把日曆圖示疊在圖例列的最右邊
   function bindRangeControl(root, spec, id, dates, rerender) {
     const host = root.querySelector(`#${id}-chart`);
@@ -1496,7 +1502,7 @@ App.Views = (function () {
     const txt = rangeLabel(spec);
     host.insertAdjacentHTML('beforebegin', `<div class="rg-anchor"><button class="stk-cal rg-cal${spec.range !== 'all' ? ' on' : ''}" id="${id}-cal" aria-label="選擇走勢範圍，目前：${txt || '全部'}">${CAL_SVG}</button></div>`);
     root.querySelector(`#${id}-cal`).addEventListener('click', () =>
-      openRangeDialog(spec, dates && dates.length ? dates[0] : null, r => { Object.assign(spec, r); rerender(); }));
+      openRangeDialog(spec, dates && dates.length ? dates[0] : null, r => { if (spec === chartRange) applyChartRange(r); else Object.assign(spec, r); rerender(); }));
   }
   // 點「資產」tab 時回到資產首頁（退出群組/走勢/淨資產詳情）
   function resetAssetsNav() { as.detailSym = null; as.detailGroup = null; as.groupTrend = null; as.catChart = null; as.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
@@ -2111,7 +2117,7 @@ App.Views = (function () {
   }
 
   /* ---- 個股頁：損益、走勢對成本、交易紀錄 ---- */
-  function openStock(root, sym) { as.detailSym = sym; as.stk.range = { range: 'all', from: null, to: null }; assets(root); }
+  function openStock(root, sym) { as.detailSym = sym; assets(root); }
   // 抓這一檔的歷史價並算出每日走勢；抓失敗就丟錯（不拿成本估算當成真的走勢）
   // 歷史匯率序列（最後補上今天的即時匯率，圖的最後一點才會和畫面上方的市值一致）。抓不到 → null（改用目前匯率）
   async function fxHistory(firstDate) {
@@ -2274,7 +2280,7 @@ App.Views = (function () {
       const note = root.querySelector('#stk-note');
       if (note) note.textContent = ent && ent.stale ? `目前連不上網路，顯示的是 ${(+ent.asOf.slice(5, 7))}/${(+ent.asOf.slice(8, 10))} 抓到的資料` : '';
     };
-    root.querySelector('#stk-cal').addEventListener('click', () => openRangeDialog(as.stk.range, U.isoDate(new Date(txs[txs.length - 1].time)), r => { as.stk.range = r; rerender(); }));
+    root.querySelector('#stk-cal').addEventListener('click', () => openRangeDialog(as.stk.range, U.isoDate(new Date(txs[txs.length - 1].time)), r => { applyChartRange(r); rerender(); }));
     const ent = st.cache[sym] && st.cache[sym].key === key ? st.cache[sym] : null;
     if (ent) draw(ent.data);
     else if (st.error === key) {

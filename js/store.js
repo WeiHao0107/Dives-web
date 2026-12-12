@@ -265,12 +265,19 @@ App.Store = (function () {
   // ---- 走勢圖時間區間（所有走勢圖共用、持久化；本機偏好，不上雲）----
   //   結束日不保存：to = null 代表「到今天」，每次開啟都是今天（選過去的結束日只在這次使用期間有效）。
   //   以前存下來的結束日會停在過去某一天，圖就不再更新到今天 → 讀取時一律丟掉
-  function getChartRange() { const r = read(K.chartRange, null); return { range: (r && r.range) || 'all', from: (r && r.from) || null, to: null }; }
+  //   預設「年初至今」；lastFrom＝上次「選擇日期」用的起始日（切回全部／年初至今也保留，下次打開對話框預填）
+  const RANGES = ['all', 'ytd', 'custom'];
+  function getChartRange() {
+    const r = read(K.chartRange, null) || {};
+    const range = RANGES.includes(r.range) ? r.range : 'ytd';
+    const from = range === 'custom' ? (r.from || null) : null;
+    return { range: range === 'custom' && !from ? 'ytd' : range, from, to: null, lastFrom: r.lastFrom || r.from || null };
+  }
   // ---- 倉位頁持股分布卡：{open, by}（本機偏好，不上雲）----
   // groupOpen：群組詳情頁「組內分布」卡的開合（與倉位頁分開記）
   function getAllocUi() { const r = read(K.allocUi, null) || {}; return { open: r.open !== false, groupOpen: r.groupOpen !== false, by: ['symbol', 'market', 'group'].includes(r.by) ? r.by : 'symbol' }; }
   function setAllocUi(patch) { write(K.allocUi, Object.assign(getAllocUi(), patch)); }
-  function setChartRange(r) { write(K.chartRange, { range: (r && r.range) || 'all', from: (r && r.from) || null, to: null }); }
+  function setChartRange(r) { r = r || {}; write(K.chartRange, { range: RANGES.includes(r.range) ? r.range : 'ytd', from: r.range === 'custom' ? (r.from || null) : null, lastFrom: r.lastFrom || r.from || null }); }
 
   // ---- 清空所有資料（同步清除快照與資產頁資料）----
   function clearAll() {
