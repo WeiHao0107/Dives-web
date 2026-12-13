@@ -126,6 +126,9 @@ test('年度總覽：收入長條把占比不到 2% 的類型併成「其他」�
   assert.doesNotMatch(inc, /利息/);
   assert.ok(inc.indexOf('其他') > inc.indexOf('股息'));
   assert.equal((inc.match(/<span style="flex:/g) || []).length, 4);
+  // 配色跟每月支出一樣：薪資、獎金、股息依序用三大類的顏色，「其他」用未分類的灰
+  assert.deepEqual([...inc.matchAll(/<span style="flex:[^;]+;background:([^"]+)"/g)].map(x => x[1]),
+    ['var(--g-need)', 'var(--g-want)', 'var(--g-debt)', 'var(--chev)']);
 });
 
 test('年度總覽：支出圓餅三列連到大類內頁，每月支出可複選且至少留一顆', t => {
@@ -540,7 +543,10 @@ test('年度頁：每月圖可切換成收入，分段與收入卡相同、各�
   click('mkind', 'v', 'inc');
   assert.equal(mtotal(root.innerHTML), '22.1萬');
   assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="([^"]+)"/g)].map(x => x[1]), ['薪資', '股息', '其他']);
-  assert.match(mchart.innerHTML, /color-mix\(in srgb, var\(--c-inc\) 100%/);
+  // 配色跟每月支出一樣：依序用三大類的顏色，「其他」用未分類的灰
+  assert.match(mchart.innerHTML, /fill:var\(--g-need\)/);
+  assert.match(mchart.innerHTML, /fill:var\(--chev\)/);
+  assert.doesNotMatch(mchart.innerHTML, /--c-inc/);
   click('mcat', 'g', '薪資');
   assert.equal(mtotal(root.innerHTML), '2.1萬');
   click('mkind', 'v', 'exp');

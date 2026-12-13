@@ -129,11 +129,12 @@ App.ViewsLedger = (function () {
   const ALL_CATS = () => [...L.GROUPS.map(g => g.id), NONE];
   // 每月支出的分類鈕：三大類，有未分類金額時多一顆；至少一顆被選
   const visCats = r => ALL_CATS().filter(g => g !== NONE || (r && r.byGroup[NONE] > 0));
-  const INC_P = [100, 60, 35, 20];
-  const incColor = i => `color-mix(in srgb, var(--c-inc) ${INC_P[Math.min(i, INC_P.length - 1)]}%, var(--card))`;
+  // 收入各段的配色跟每月支出一樣：依序用三大類的顏色，「其他」用未分類的灰（收入卡與每月收入圖共用）
+  const INC_COLORS = [...L.GROUPS.map(g => gvar(g.id)), 'var(--nw-oth)'];
+  const incColor = (x, i) => x.name === '其他' ? 'var(--chev)' : INC_COLORS[Math.min(i, INC_COLORS.length - 1)];
   const pctStr = (v, total) => { const p = total ? Math.round(v / total * 100) : 0; return (p === 0 && v > 0 ? '<1' : p) + '%'; };
 
-  // 收入：同色相由深到淺，占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」
+  // 收入：占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」
   function incomeItems(r) {
     const all = [...L.INCOME_TYPES, '股息'].map(t => ({ name: t, value: r.byInc[t] || 0 })).filter(x => x.value > 0).sort((a, b) => b.value - a.value);
     const total = all.reduce((a, x) => a + x.value, 0);
@@ -145,7 +146,7 @@ App.ViewsLedger = (function () {
   function incomeCardHtml(r) {
     const { items, total } = incomeItems(r);
     if (!items.length) return '';
-    const color = incColor;
+    const color = i => incColor(items[i], i);
     const bar = items.map((x, i) => `<span style="flex:${x.value};background:${color(i)}"></span>`).join('');
     const legend = items.map((x, i) => `<span class="lg-leg"><i style="background:${color(i)}"></i>${esc(x.name)} <span class="pv">${wanStr(x.value)}</span> ${pctStr(x.value, total)}</span>`).join('');
     return `<div class="card lg-incbar"><div class="card-h"><span class="card-t">收入</span></div><div class="lg-incbar-bar">${bar}</div><div class="lg-incbar-leg">${legend}</div></div>`;
@@ -163,7 +164,7 @@ App.ViewsLedger = (function () {
   // 每月圖的系列：支出＝大類（可複選）；收入＝收入卡的那幾段。至少一個被選
   function monthSeries(m) {
     const inc = lv.mkind === 'inc';
-    const all = inc ? incomeItems(m.r).items.map((x, i) => ({ id: x.name, name: x.name, color: incColor(i) }))
+    const all = inc ? incomeItems(m.r).items.map((x, i) => ({ id: x.name, name: x.name, color: incColor(x, i) }))
       : visCats(m.r).map(g => ({ id: g, name: groupInfo(g).name, color: groupInfo(g).color }));
     const sel = inc ? lv.micats : lv.mcats, on = all.filter(x => !sel || sel.includes(x.id));
     return { inc, all, on: on.length ? on : all };
