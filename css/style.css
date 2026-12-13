@@ -941,6 +941,13 @@ input, select { font-family: inherit; font-size: 15px; }
 .mon em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--sub); background: var(--soft); padding: 2px 7px; border-radius: 7px; margin-left: 4px; }
 .hist-pill { height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--card); border: 1px solid var(--divider); box-shadow: 0 1px 4px rgba(0,0,0,0.08); display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--primary); }
 .hist-pill svg { width: 16px; height: 16px; }
+/* 投資頁捷徑列：歷史／報表，一行高 */
+.pf-short { display: flex; gap: 8px; margin-top: 10px; }
+.pf-sc { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--divider); display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); white-space: nowrap; }
+.pf-sc svg { width: 16px; height: 16px; flex: none; color: var(--primary); }
+.pf-sc b { font-weight: 700; }
+.pf-sc-v { font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; }
+.pf-sc .chev { margin-left: auto; color: var(--chev); }
 .card-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .card-t { font-size: 15px; font-weight: 700; }
 .card-h .seg-btn { padding: 4px 11px; font-size: 12px; }

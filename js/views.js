@@ -29,7 +29,7 @@ App.Views = (function () {
   /* ===================== 投資（市場分類卡，沿用資產頁風格）===================== */
   // pf.open：各市場展開狀態（可同時展開多個）；預設全收合。排序固定依市值（大→小）
   const pf = { detailFut: false, open: null, catChart: null, allocSel: null, detailSym: null, sub: null };   // detailSym：個股頁（從投資分頁點進來）
-  function resetPortfolioNav() { pf.sub = null; if (hist.group) leaveGroupHist(); pf.detailSym = null; pf.catChart = null; pf.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
+  function resetPortfolioNav() { pf.sub = null; resetReportNav(); if (hist.group) leaveGroupHist(); pf.detailSym = null; pf.catChart = null; pf.detailFut = false; if (App.ViewsFutures && App.ViewsFutures.reset) App.ViewsFutures.reset(); }
 
   // 通知鈴鐺（資產/投資頁右上）：有待確認交易 → 顯示筆數（處理完才消失）；否則有未讀通知 → 紅點
   function notifBtnHtml() {
@@ -481,6 +481,7 @@ App.Views = (function () {
 
   function portfolio(root) {
     if (pf.sub === 'history') return history(root);   // 歷史是投資分頁內的子頁
+    if (pf.sub === 'report') return report(root);     // 報表（含統計）也是投資分頁內的子頁
     if (pf.catChart) return metricChartPage(root, pf.catChart, () => { pf.catChart = null; portfolio(root); });
     if (pf.detailFut) return App.ViewsFutures.page(root, () => { pf.detailFut = false; portfolio(root); });
     if (pf.detailSym) return stockDetail(root, pf.detailSym, { get: () => pf.detailSym, close: () => { pf.detailSym = null; }, render: () => portfolio(root) });
@@ -517,9 +518,17 @@ App.Views = (function () {
         <div class="nw-day" style="color:${UI.pnlColor(day)}">${arrow} ${U.fmtWhole(Math.abs(day))} (${Math.abs(dayPct).toFixed(2)}%)</div>
       </div>
       <div class="nw-btns">
-        <button class="hist-pill" id="pf-hist-btn" aria-label="交易紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>歷史</button>
         ${addWithRefreshHtml()}
       </div>
+    </div>`;
+    // 捷徑列（一行高）：歷史（交易筆數）／報表（累計損益・含息，與年報表 Hero 同一個數）
+    const nTx = S.getTransactions().length;
+    const repSnaps = S.getSnapshots();
+    const repLast = repSnaps.length ? repSnaps.reduce((a, x) => x.date > a.date ? x : a) : null;
+    const repPnl = repLast ? mkReport('', repLast, null, C.cashLiabTwd()).periodPnlDiv : null;
+    topHtml += `<div class="pf-short">
+      <button class="pf-sc" id="pf-hist-btn" aria-label="交易紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg><b>歷史</b><span class="pf-sc-v">${nTx} 筆</span><span class="chev">›</span></button>
+      <button class="pf-sc" id="pf-rep-btn" aria-label="報表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M9 4.5v15"/></svg><b>報表</b>${repPnl != null ? `<span class="pf-sc-v pv" style="color:${UI.pnlColor(repPnl)}">${U.fmtBannerSigned(repPnl)}</span>` : ''}<span class="chev">›</span></button>
     </div>`;
 
     // 市場卡（可同時展開多個；空市場不顯示）；最上方是持股分布卡
@@ -591,6 +600,8 @@ App.Views = (function () {
     bindRefresh(root);
     const histBtn = root.querySelector('#pf-hist-btn');
     if (histBtn) histBtn.addEventListener('click', () => { pf.sub = 'history'; portfolio(root); });
+    const repBtn = root.querySelector('#pf-rep-btn');
+    if (repBtn) repBtn.addEventListener('click', () => { resetReportNav(); pf.sub = 'report'; portfolio(root); });
     // 股利已改由「設定 → 自動匯入台股股利」全自動處理，＋ 直接開交易表單
     const addBtn = root.querySelector('#pf-add-btn');
     if (addBtn) addBtn.addEventListener('click', () => openTxForm(null));
@@ -1216,7 +1227,7 @@ App.Views = (function () {
     // 固定頂部：年報表無返回；月/日報表有返回鈕 + 標題（月/日再加本期損益 Hero）
     let topHtml;
     if (rep.mode === 'yearly') {
-      topHtml = `<div class="rep-head"><div class="rep-head-title">年報表</div><button class="rep-stats-btn" id="rep-stats-open" aria-label="統計">${statsIcon}</button></div>`;
+      topHtml = `<div class="gd-head"><button class="gd-back" aria-label="返回">‹</button><div class="gd-title">年報表</div><div class="gd-actions"><button class="gd-stats" id="rep-stats-open" aria-label="統計">${statsIcon}</button></div></div>`;
       // 累計概況：Hero 累計損益 + 2×2 資訊卡（累計損益 / 目前市值 / 未實現 / 已實現）
       if (allSnaps.length) {
         const last = allSnaps[allSnaps.length - 1];
@@ -1400,6 +1411,7 @@ App.Views = (function () {
     if (back) back.addEventListener('click', () => {
       if (rep.mode === 'daily') { rep.mode = 'monthly'; rep.month = null; }
       else if (rep.mode === 'monthly') rep.mode = 'yearly';
+      else { pf.sub = null; return portfolio(root); }   // 年報表返回 → 回投資頁
       report(root);
     });
   }

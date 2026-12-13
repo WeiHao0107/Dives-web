@@ -3,14 +3,13 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v194';
+  App.VERSION = 'v195';
 
-  const TAB_ORDER = ['assets', 'portfolio', 'report', 'ledger', 'settings'];
+  const TAB_ORDER = ['assets', 'portfolio', 'ledger', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產
-  let currentTab = (() => { try { const t = sessionStorage.getItem('dives_tab') || 'assets'; return t === 'history' ? 'portfolio' : t; } catch (e) { return 'assets'; } })();   // 舊版的 'history' 分頁已改成投資分頁內的子頁
+  let currentTab = (() => { try { const t = sessionStorage.getItem('dives_tab') || 'assets'; return t === 'history' || t === 'report' ? 'portfolio' : t; } catch (e) { return 'assets'; } })();   // 舊版的 'history'／'report' 分頁已改成投資分頁內的子頁
   const TABS = [
     { id: 'portfolio', label: '持倉', icon: '📊' },
-    { id: 'report', label: '報表', icon: '📋' },
     { id: 'ledger', label: '記帳', icon: '🧾' },
     { id: 'settings', label: '設定', icon: '⚙️' },
   ];
@@ -21,7 +20,6 @@
       case 'portfolio': V.portfolio(root); break;
       case 'assets': V.assets(root); break;
       case 'ledger': App.ViewsLedger.render(root); break;
-      case 'report': V.report(root); break;
       case 'settings': V.settings(root); break;
     }
   }
@@ -48,7 +46,7 @@
     try { sessionStorage.setItem('dives_tab', id); } catch (e) {}
     renderCurrent();
   }
-  function goTab(id) { if (id === 'assets' && V.resetAssetsNav) V.resetAssetsNav(); if (id === 'report' && V.resetReportNav) V.resetReportNav(); if (id === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav(); if (id === 'settings' && V.resetSettingsNav) V.resetSettingsNav(); if (id === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset(); switchTab(id); }
+  function goTab(id) { if (id === 'assets' && V.resetAssetsNav) V.resetAssetsNav(); if (id === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav(); if (id === 'settings' && V.resetSettingsNav) V.resetSettingsNav(); if (id === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset(); switchTab(id); }
 
   // 左右滑：互動式換頁（內容跟著手指移動，放開時吸附到新頁或回彈）
   function initSwipe() {
@@ -86,7 +84,6 @@
         if (commit && neighbor != null) {
           const tab = TAB_ORDER[neighbor];
           if (tab === 'assets' && V.resetAssetsNav) V.resetAssetsNav();
-          if (tab === 'report' && V.resetReportNav) V.resetReportNav();
           if (tab === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav();
           if (tab === 'settings' && V.resetSettingsNav) V.resetSettingsNav();
           if (tab === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset();
@@ -612,7 +609,6 @@
     document.querySelectorAll('.tab-btn').forEach(b =>
       b.addEventListener('click', () => {
         if (b.dataset.tab === 'assets' && V.resetAssetsNav) V.resetAssetsNav();
-        if (b.dataset.tab === 'report' && V.resetReportNav) V.resetReportNav();
         if (b.dataset.tab === 'portfolio' && V.resetPortfolioNav) V.resetPortfolioNav();
         if (b.dataset.tab === 'settings' && V.resetSettingsNav) V.resetSettingsNav();
         if (b.dataset.tab === 'ledger' && App.ViewsLedger.reset) App.ViewsLedger.reset();
