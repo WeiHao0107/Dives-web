@@ -756,3 +756,23 @@ test('明細：沒有未分類的支出時不顯示未分類那顆', t => {
   click('year', 'year', '2026'); click('tab', 'v', 'list');
   assert.doesNotMatch(root.innerHTML, /data-flt="none"/);
 });
+
+test('明細：排除的紀錄也列出（流出在支出、流入在收入），標「不計入」、不算進月合計，有「排除」篩選鈕', t => {
+  const state = { v: 2, map: {}, imports: [{ from: '2026-01-01', to: '2026-03-31' }], tx: [
+    { id: 'food', d: '2026-03-05', a: 300, sg: -1, k: 'exp', g: 'need', s: '飲食', n: '虛構便當' },
+    { id: 'xo', d: '2026-03-06', a: 5000, sg: -1, k: 'x', g: null, s: '帳戶互轉', n: '虛構轉出' },
+    { id: 'xi', d: '2026-03-07', a: 7000, sg: 1, k: 'x', g: null, s: '帳戶互轉', n: '虛構轉入' },
+    { id: 'pay', d: '2026-03-08', a: 40000, sg: 1, k: 'inc', g: null, s: '薪資', n: '虛構薪水' },
+  ] };
+  const { root, click } = ledgerView(t, state);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  const html = root.innerHTML;
+  assert.match(html, /<div class="it-s"><span class="x-tag">不計入<\/span>帳戶互轉<\/div><div class="tx-sym">虛構轉出/);
+  assert.match(html, /class="tx-row it-row x"/);
+  assert.doesNotMatch(html, /虛構轉入/);
+  assert.match(html, /<span>2026年3月<\/span><span class="pv">300<\/span>/);   // 月合計不含排除
+  assert.match(html, /data-flt="x"><i class="dot dot-x"><\/i>排除 1</);
+  click('lkind', 'v', 'inc');
+  assert.match(root.innerHTML, /虛構轉入/);
+  assert.doesNotMatch(root.innerHTML, /虛構轉出/);
+});
