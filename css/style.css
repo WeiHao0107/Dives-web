@@ -10,7 +10,7 @@
   --glass: rgba(250,250,249,0.92); --pop: rgba(255,255,255,0.96);
   --toast-bg: rgba(28,25,23,0.92); --toast-text: #fff;
   --chev: #C4C0BC; --cash-ink: #2E7D32;
-  --g-need: #4E79A7; --g-want: #F28E2B; --g-debt: #76B7B2;
+  --g-need: #4E79A7; --g-want: #F28E2B; --g-debt: #76B7B2; --g-excl: #9A958F;
   --c-inc: var(--g-debt); --c-exp: var(--g-need);   /* 收入／支出用每月支出圖「負債還款」「必要支出」的顏色 */
   --nw-sav: var(--g-need); --nw-inv: var(--g-want); --nw-oth: #B4B2A9;
   /* 圖表色（投資／資產／報表／期貨頁；JS 以 var(--ch-*) 引用，深色主題在下方覆寫） */
@@ -36,7 +36,7 @@
   --glass: rgba(20,19,18,0.90); --pop: rgba(40,38,35,0.97);
   --toast-bg: rgba(245,245,244,0.95); --toast-text: #1C1917;
   --chev: #57534E; --cash-ink: #5BBF6A;
-  --g-need: #3A6DB5; --g-want: #6F9FE0; --g-debt: #B5D0F0;
+  --g-need: #3A6DB5; --g-want: #6F9FE0; --g-debt: #B5D0F0; --g-excl: #6B665F;
   --c-inc: var(--g-debt); --c-exp: var(--g-need);
   --nw-sav: var(--g-need); --nw-inv: var(--g-want); --nw-oth: #6B665F;
   --ch-us: #3A6DB5; --ch-tw: #6F9FE0; --ch-crypto: #B5D0F0; --ch-total: #9A9085;

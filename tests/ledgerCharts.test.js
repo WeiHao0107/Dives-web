@@ -229,7 +229,7 @@ test('分類設定：舊版未知對應顯示未分類，已遷移對應與選�
   assert.match(root.innerHTML, /data-pick="自訂">必要 › 健康 ▾/);
   app.UI.openSheet = (title, body) => { sheet = body; return { querySelectorAll: () => [], querySelector: () => null }; };
   pick.click();
-  assert.deepEqual([...sheet.matchAll(/class="fld-l"[^>]*>([^<]+)</g)].map(x => x[1]), ['必要', '非必要', '債務', '收入', '其他']);
+  assert.deepEqual([...sheet.matchAll(/class="fld-l"[^>]*>([^<]+)</g)].map(x => x[1]), ['必要', '非必要', '債務', '收入', '排除']);
   assert.equal((sheet.match(/data-k="exp"/g) || []).length, 20);
   assert.match(sheet, /data-g="need" data-s="健康" class="on"/);
 });

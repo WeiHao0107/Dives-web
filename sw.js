@@ -23,6 +23,7 @@ const SHELL = [
   './js/auth.js',
   './js/views.js',
   './js/views-futures.js',
+  './js/views-ledger-settings.js',
   './js/views-ledger.js',
   './js/app.js',
   './manifest.webmanifest',
