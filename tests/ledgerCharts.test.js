@@ -733,3 +733,23 @@ test('明細：依月份分組、帳戶拆成標籤與文字、金額正負號�
   assert.match(root.innerHTML, /<div class="tx-amt" style="color:[^"]*">\+<span class="pv">40,000<\/span>/);
   assert.doesNotMatch(root.innerHTML, /一月自轉/);
 });
+
+test('明細：有未分類的支出時多一顆「未分類 N」，沒有就不顯示', t => {
+  const state = { v: 2, map: {}, imports: [{ from: '2026-01-01', to: '2026-03-31' }], tx: [
+    { id: 'food', d: '2026-03-05', a: 300, k: 'exp', g: 'need', s: '飲食', n: '虛構便當' },
+    { id: 'u1', d: '2026-03-06', a: 800, k: 'exp', g: null, s: '未分類', n: '虛構不明扣款', rv: 1 },
+  ] };
+  const { root, click } = ledgerView(t, state);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  assert.match(root.innerHTML, /data-flt="none"><i class="dot" style="background:var\(--chev\)"><\/i>未分類 1</);
+  assert.deepEqual([...root.innerHTML.matchAll(/data-flt="([^"]*)"/g)].map(x => x[1]), ['', 'need', 'want', 'debt', 'none']);
+});
+
+test('明細：沒有未分類的支出時不顯示未分類那顆', t => {
+  const state = { v: 2, map: {}, imports: [{ from: '2026-01-01', to: '2026-03-31' }], tx: [
+    { id: 'food', d: '2026-03-05', a: 300, k: 'exp', g: 'need', s: '飲食', n: '虛構便當' },
+  ] };
+  const { root, click } = ledgerView(t, state);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  assert.doesNotMatch(root.innerHTML, /data-flt="none"/);
+});

@@ -371,7 +371,10 @@ App.ViewsLedger = (function () {
   function listControlsHtml() {
     const { rows } = scoped(L.getState());
     const sub = lv.fs ? `<button class="chip active" data-act="clearsub">${esc(lv.fs === NOSUB ? '未分類' : lv.fs)} ✕</button>` : '';
-    const groups = lv.lkind === 'exp' ? `<button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}` : '';
+    // 未分類（沒有大類的支出）有幾筆就多一顆，方便一次找出要手動分類的
+    const nUncat = rows.filter(t => t.k === 'exp' && !t.g).length;
+    const uncat = nUncat || lv.fg === NONE ? `<button class="chip${lv.fg === NONE ? ' active' : ''}" data-flt="${NONE}"><i class="dot" style="background:var(--chev)"></i>未分類 ${nUncat}</button>` : '';
+    const groups = lv.lkind === 'exp' ? `<button class="chip${lv.fg ? '' : ' active'}" data-flt="">全部 ${rows.length}</button>${L.GROUPS.map(g => `<button class="chip${lv.fg === g.id ? ' active' : ''}" data-flt="${g.id}"><i class="dot" style="background:${gvar(g.id)}"></i>${esc(g.name)}</button>`).join('')}${uncat}` : '';
     return `${sub}${groups}<button class="chip${lv.sort === 'amt' ? ' active' : ''}" data-act="sort">${lv.sort === 'amt' ? '金額' : '日期'}</button>`;
   }
 
