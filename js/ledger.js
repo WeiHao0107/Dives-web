@@ -200,7 +200,8 @@ App.Ledger = (function () {
     return h.toString(16).padStart(16, '0');
   }
 
-  function buildRecords(rows, userMap, cats = currentCats()) {
+  // cfg 有值時，每筆先走自動分類規則；規則給了子分類就用規則（by:'rule'），否則照對應表。
+  function buildRecords(rows, userMap, cats = currentCats(), cfg = null) {
     const counts = new Map();
     return rows.map(row => {
       // 使用原始帶符號金額；分類或顯示清理改變時，不該讓同筆明細變成新紀錄。
@@ -209,10 +210,19 @@ App.Ledger = (function () {
       counts.set(key, occurrence);
       const classified = classify(row, userMap, cats);
       if (classified === 'skip') return null;
-      return Object.assign({}, classified, {
+      const rec = Object.assign({}, classified, {
         id: App.Store.uuid(), d: row.d, n: row.n, ac: row.ac, mb: row.mb,
         src: 'mb', by: 'map', sg: Math.sign(row.amt), h: hash(key + '|' + occurrence),
       });
+      // 外幣與麻布已排除的列不交給規則（金額不明或使用者已明確排除）
+      if (cfg && classified.a !== null && !(classified.k === 'x' && classified.s === '已排除')) {
+        const hit = App.LedgerRules.classify({ acct: row.ac, amt: row.amt, desc: row.n }, cfg);
+        if (hit && hit.c !== null && hit.c !== undefined && cats.some(cat => cat.id === hit.c)) {
+          Object.assign(rec, { c: hit.c, ...C.derive(hit.c, cats), rv: 0, by: 'rule', rule: hit.rule });
+          if (hit.name) rec.n = hit.name;
+        }
+      }
+      return rec;
     }).filter(Boolean);
   }
 
@@ -263,8 +273,55 @@ App.Ledger = (function () {
   // 各檔的去重統計只跟著預覽存活；不額外把檔案來源塞進每筆永久紀錄。
   const importBatches = new WeakMap();
 
+  /* ---------- 規則設定（存在 state.rules / lists / own） ---------- */
+  const RULES_APP = 'dives-ledger-rules';
+
+  // 內建規則（sys）已存在 state 時原樣使用，使用者對內建規則的開關與順序才會保留。
+  function getCfg(state) {
+    const rules = state.rules || [];
+    return {
+      rules: rules.some(r => r && r.sys) ? rules : [...App.LedgerRules.builtins(), ...rules],
+      lists: state.lists || [], own: state.own || [],
+    };
+  }
+  function setRules(state, rules) { state.rules = rules; }
+  function setLists(state, lists) { state.lists = lists; }
+  function setOwn(state, own) { state.own = own; }
+
+  function importRulesFile(text) {
+    let j;
+    try { j = JSON.parse(text); } catch (e) { throw new Error('不是規則檔'); }
+    if (!j || j.app !== RULES_APP || j.version !== 1 || !Array.isArray(j.rules)) throw new Error('不是規則檔');
+    const rules = j.rules.filter(r => r && typeof r === 'object' && r.id && r.then && typeof r.then === 'object');
+    const lists = Array.isArray(j.lists) ? j.lists.filter(x => x && x.id) : [];
+    const own = Array.isArray(j.own) ? j.own.filter(x => x && x.last4) : [];
+    const st = getState();
+    const have = new Set((st.rules || []).map(r => r.id));
+    const conflicts = rules.filter(r => !r.sys && have.has(r.id)).map(r => r.id);
+    return { rules, lists, own, conflicts };
+  }
+
+  // merge：同 id 覆蓋、新 id 附加，內建（sys）規則不重複；replace：整批換掉，但保留現有內建規則。
+  function commitRulesFile(parsed, mode) {
+    const st = getState(), cur = getCfg(st).rules;
+    const incoming = parsed.rules.filter(r => !r.sys || !cur.some(c => c.sys === r.sys || c.id === r.id));
+    if (mode === 'replace') {
+      st.rules = [...cur.filter(r => r.sys), ...incoming.filter(r => !r.sys)];
+      st.lists = parsed.lists.map(x => ({ ...x }));
+      st.own = parsed.own.map(x => ({ ...x }));
+    } else {
+      const rules = cur.map(r => r.sys ? r : (incoming.find(n => n.id === r.id) || r));
+      for (const n of incoming) if (!rules.some(r => r.id === n.id)) rules.push(n);
+      st.rules = rules;
+      const merge = (a, b, key) => { const out = a.map(x => b.find(y => y[key] === x[key]) || x); for (const y of b) if (!out.some(x => x[key] === y[key])) out.push(y); return out; };
+      st.lists = merge(st.lists || [], parsed.lists, 'id');
+      st.own = merge(st.own || [], parsed.own, 'last4');
+    }
+    return save(st);
+  }
+
   function previewImport(files) {
-    const state = getState();
+    const state = getState(), cfg = getCfg(state);
     const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
     const manual = new Set(state.tx.filter(r => r.src === 'manual').map(r => r.d + '|' + r.a));
     const preview = { add: [], skipped: 0, bad: 0, counts: { exp: 0, inc: 0, x: 0 }, rv: 0, cats: [], files: [], errors: [], excl: { flagged: 0, foreign: 0, mismatch: 0 } };
@@ -277,7 +334,7 @@ App.Ledger = (function () {
       const batch = { hashes: [], skipped: 0 };
       batches.push(batch);
       // 相同列的序號以各檔為單位；跨檔則共用 seen，重疊區間才不會多匯一次。
-      for (const r of buildRecords(parsed.rows, state.map, state.cats)) {
+      for (const r of buildRecords(parsed.rows, state.map, state.cats, cfg)) {
         if (seen.has(r.h)) { preview.skipped++; batch.skipped++; continue; }
         seen.add(r.h);
         batch.hashes.push(r.h);
@@ -289,6 +346,7 @@ App.Ledger = (function () {
         // 被 Moneybook 排除、外幣、方向不符的列不照對應表走，另外計數，不算進該分類的筆數與金額。
         const off = r.c === null && r.k === 'x' && (r.s === '已排除' ? 'flagged' : r.s === '外幣' ? 'foreign' : r.s === '方向不符' ? 'mismatch' : null);
         if (off) { preview.excl[off]++; continue; }
+        if (r.by === 'rule') continue;   // 規則判斷的不列入「對應表」分類統計
         // 「其他」可能同時有收入和退款，依實際結果分列，不能全顯示為收入。
         const conditional = r.mb === '其他' && !has(state.map, r.mb);
         const key = conditional ? JSON.stringify([r.mb, r.c]) : r.mb;
@@ -351,6 +409,24 @@ App.Ledger = (function () {
       changed++;
     }
     return save(state) ? { ok: true, changed } : { ok: false, changed: 0 };
+  }
+
+  // 單筆「恢復成規則判斷」：by 回到 rule 並重套規則；沒有規則命中時，麻布紀錄回到對應表，其餘變未分類待處理。
+  function restoreRule(id) {
+    const state = getState(), rec = state.tx.find(r => r.id === id);
+    if (!rec || rec.split || rec.parent) return null;
+    const hit = App.LedgerRules.classify(App.LedgerRules.fromRecord(rec), getCfg(state));
+    if (hit && hit.c !== null && hit.c !== undefined && state.cats.some(c => c.id === hit.c)) {
+      Object.assign(rec, { c: hit.c, ...C.derive(hit.c, state.cats), by: 'rule', rule: hit.rule, rv: 0 });
+    } else if (rec.src === 'mb' && rec.mb !== undefined && rec.cur === undefined) {
+      const m = classify({ mb: rec.mb, amt: rec.sg * (rec.a || 1), cur: 'TWD', n: rec.n }, state.map, state.cats);
+      if (m !== 'skip') Object.assign(rec, { c: m.c, k: m.k, g: m.g, s: m.s, rv: m.rv, by: 'map' });
+      delete rec.rule;
+    } else {
+      Object.assign(rec, { c: null, ...C.derive(null, state.cats), by: 'rule', rv: 1 });
+      delete rec.rule;
+    }
+    return save(state) ? rec : null;
   }
 
   function addManual({ d, a, c, k, g, s, n, ac, memo }) {
@@ -604,6 +680,7 @@ App.Ledger = (function () {
     get INCOME_TYPES() { return names('inc'); },
     get EXCL() { return names('excl'); },
     UNCAT, DEFAULT_MAP, hash, catByName, save, summarize, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
-    migrateState, getState, usePreview, isPreview, syncPreviewState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
+    getCfg, setRules, setLists, setOwn, importRulesFile, commitRulesFile,
+    migrateState, getState, usePreview, isPreview, syncPreviewState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

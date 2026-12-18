@@ -374,7 +374,13 @@ App.ViewsLedger = (function () {
         + (g ? `<div class="fld-l">細項</div><div class="ssel" style="--gc:${gvar(g.id)}">${g.subs.map(s => span('data-s', s, s, f.s === s)).join('')}</div>` : '');
     };
     const val = (v) => esc(v === undefined || v === null ? '' : v);
-    const body = `${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}
+    const srcNote = () => {
+      if (!edit || rec.src === 'manual' && rec.by === 'user') return edit ? '<div class="hint" style="margin-bottom:6px">分類來源：手動</div>' : '';
+      const rl = rec.by === 'rule' ? L.getCfg(L.getState()).rules.find(x => x.id === rec.rule) : null;
+      const label = rec.by === 'user' ? '手動' : rec.by === 'rule' ? '規則：' + (rl ? rl.name || '未命名規則' : '（已刪除的規則）') : '麻布對應';
+      return `<div class="hint" style="margin-bottom:6px">分類來源：${esc(label)}${rec.by === 'user' ? ' <button class="btn btn-ghost" id="rf-restore">恢復成規則判斷</button>' : ''}</div>`;
+    };
+    const body = `${srcNote()}${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}
       <div class="seg seg-wide" id="rf-kind">${Object.keys(KIND_LABEL).map(k => `<button class="seg-btn${f.k === k ? ' active' : ''}" data-v="${k}">${KIND_LABEL[k]}</button>`).join('')}</div>
       <div class="amt-in"><small>金額 (TWD)</small>${foreign ? `<div class="rf-fx">原幣金額：<span class="pv">${esc(rec.cur)} ${esc(rec.fa)}</span></div>` : ''}<input class="input amt-field" id="rf-a" type="number" inputmode="numeric" min="1" step="1" placeholder="${foreign ? '換算成台幣的金額' : '0'}" value="${foreign ? '' : val(edit ? rec.a : '')}"></div>
       <div id="rf-cat">${catHtml()}</div>
@@ -402,6 +408,11 @@ App.ViewsLedger = (function () {
       ov.querySelectorAll('#rf-kind .seg-btn').forEach(x => x.classList.toggle('active', x === b));
       cat.innerHTML = catHtml(); bindCat();
     }));
+    const rst = ov.querySelector('#rf-restore');
+    if (rst) rst.addEventListener('click', () => {
+      if (!L.restoreRule(rec.id)) return err('恢復失敗');
+      UI.closeSheet(); UI.toast('已恢復成規則判斷', 'success'); redraw();
+    });
     ov.querySelector('#rf-cancel').addEventListener('click', UI.closeSheet);
     const err = m => UI.toast(m, 'error');
 
@@ -649,7 +660,7 @@ App.ViewsLedger = (function () {
     const imps = (st.imports || []).slice().sort((a, b) => b.at - a.at);
     let status = `記帳資料：${st.tx.length} 筆${cov.through ? '，涵蓋到 ' + slashDate(cov.through) : ''}`;
     let html = `<div class="gd-head"><button class="gd-back" aria-label="返回">‹</button><div class="gd-title">記帳</div><div class="gd-actions"></div></div>
-      <div class="s-list">${row('lgs-import', '匯入 Moneybook 明細')}${row('lgs-map', '分類對應表')}${row('lgs-cats', '分類')}</div>
+      <div class="s-list">${row('lgs-import', '匯入 Moneybook 明細')}${row('lgs-map', '分類對應表')}${row('lgs-cats', '分類')}${row('lgs-rules', '自動分類規則')}${row('lgs-lists', '商店清單')}${row('lgs-own', '自己的帳戶')}${row('lgs-irules', '匯入規則檔')}</div>
       <div class="s-head">匯入紀錄</div>
       <div class="s-list">${imps.length ? imps.map(m => `<div class="s-row s-info"><span class="s-label" style="min-width:0"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file)}</span><small class="mut">${ymd(m.at)}</small></span><span class="s-val">新增 ${m.added}・跳過 ${m.skipped}</span></div>`).join('') : info('還沒有匯入紀錄', '')}</div>
       <div class="s-head">狀態</div>
@@ -662,6 +673,8 @@ App.ViewsLedger = (function () {
     root.querySelector('#lgs-import').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openImport(); });
     root.querySelector('#lgs-map').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openMapping(); });
     root.querySelector('#lgs-cats').addEventListener('click', () => App.ViewsLedgerSettings.open(root, 'cats', () => settingsPage(root, onBack)));
+    const sub = (id, page) => root.querySelector('#' + id).addEventListener('click', () => App.ViewsLedgerSettings.open(root, page, () => settingsPage(root, onBack)));
+    sub('lgs-rules', 'rules'); sub('lgs-lists', 'lists'); sub('lgs-own', 'own'); sub('lgs-irules', 'import-rules');
     root.querySelector('#lgs-clear').addEventListener('click', () => {
       UI.confirmDialog('要清除全部記帳資料嗎？紀錄、分類對應、匯入紀錄都會被刪除。', () => {
         UI.confirmDialog('再確認一次：清除後無法復原，確定要刪除全部記帳資料嗎？', () => {
