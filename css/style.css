@@ -1037,8 +1037,6 @@ svg .ys-total { font-weight: 700; }
 .br-sum { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; font-size: 15px; font-weight: 800; }
 .mcard { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--card); border-radius: 14px; box-shadow: 0 2px 4px rgba(0,0,0,0.04); margin-bottom: 12px; border-left: 4px solid var(--gc); padding: 14px 14px 14px 16px; }
 /* 記帳總覽／內頁補充 */
-.pend-row { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 14px; font-size: 14px; font-weight: 700; color: var(--primary); text-align: left; }
-.pend-row:active { background: var(--soft); }
 .mon-b:disabled { opacity: .25; }
 .topbar .back { justify-self: start; text-align: left; padding: 4px 0; }
 .sub2[data-act] { cursor: pointer; }
@@ -1135,7 +1133,6 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-mcats .chip.active .dot { opacity: 1; box-shadow: none; }
 .lg-months #lg-mchart { flex: 1; min-height: 0; position: relative; }
 .lg-months #lg-mchart > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.lg-fit .pend-row { padding: 8px 12px; font-size: 12px; }
 .lg-fit #lg-res { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .lg-fit > .chips { padding-bottom: 0; }
 .lg-table { overflow: hidden; }

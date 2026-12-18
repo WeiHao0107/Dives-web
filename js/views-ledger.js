@@ -109,8 +109,6 @@ App.ViewsLedger = (function () {
   function homeHtml(m) {
     const years = homeYears(m), range = years.length === 1 ? years[0] : `${years[0]}–${years[years.length - 1]}`;
     let html = frameHtml(`<span class="lg-title">${range} 累計</span>` + V().eyeBtnHtml('lg-eye') + V().addWithRefreshHtml());
-    const nPend = L.pending().length;
-    if (nPend) html += `<button class="card pend-row" data-act="pending"><span>${nPend} 筆待確認</span><span class="chev">›</span></button>`;
     const inc = m.rows.reduce((sum, r) => sum + r.inc, 0), exp = m.rows.reduce((sum, r) => sum + r.exp, 0);
     html += `<div class="lg-tiles">${tileHtml('累計總收入', inc)}${tileHtml('累計總支出', exp)}${tileHtml('總淨累積', inc - exp)}</div>`;
     html += '<div class="card lg-chart"><div class="card-h"><span class="card-t">每年收入 vs 支出</span></div><div id="ly-chart"></div></div>';
@@ -857,7 +855,6 @@ App.ViewsLedger = (function () {
         if (d.v === 'list' && lv.tab === 'overview' && !lv.month) lv.month = defaultMonth();
         lv.tab = d.v; lv.n = PAGE; if (d.v === 'overview') lv.onlyPending = false;
       }
-      else if (a === 'pending') { openYear(Math.max(...homeYears(model()))); lv.tab = 'list'; lv.onlyPending = true; lv.lview = 'items'; }
       else if (a === 'grp') { lv.page = { type: 'group', g: d.g }; lv.n = PAGE; }
       else if (a === 'sub') { lv.page = { type: 'sub', g: d.g, s: d.s }; lv.n = PAGE; }
       else if (a === 'back') {
@@ -877,12 +874,30 @@ App.ViewsLedger = (function () {
     }; });
   }
 
+  // 從右上角通知點「記帳待確認」：開最新年度的明細，只看待確認（涵蓋所有年份）
+  function openPending() {
+    const ys = homeYears(model());
+    if (!ys.length) return;
+    openYear(Math.max(...ys)); lv.tab = 'list'; lv.onlyPending = true; lv.lview = 'items';
+    if (App.switchTab) App.switchTab('ledger'); else if (lv.root) draw(lv.root, false);
+  }
+  // 通知面板的說明：未分類幾筆、外幣幾筆、其他原因幾筆
+  function pendingSummary() {
+    const rows = L.pending(), parts = [];
+    const nCur = rows.filter(t => t.cur && t.cur !== 'TWD').length;
+    const nUn = rows.filter(t => !(t.cur && t.cur !== 'TWD') && (t.c === null || t.c === undefined)).length;
+    if (nUn) parts.push('未分類 ' + nUn);
+    if (nCur) parts.push('外幣 ' + nCur);
+    if (rows.length - nUn - nCur) parts.push('其他 ' + (rows.length - nUn - nCur));
+    return { n: rows.length, text: parts.join(' · ') };
+  }
+
   function render(root) {
     if (lv.root && lv.root !== root) lv.root.removeEventListener('click', onRowClick);
     lv.root = root;
     draw(root, false);
   }
 
-  return { render, reset, openRecordForm, openImport, openMapping, settingsPage };
+  return { render, reset, openRecordForm, openImport, openMapping, settingsPage, openPending, pendingSummary };
 })();
 

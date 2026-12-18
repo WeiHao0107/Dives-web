@@ -334,12 +334,15 @@ test('記帳首頁：只有不完整年份時累計為零且仍能進年度明�
   assert.match(root.innerHTML, /未完月紀錄/);
 });
 
-test('記帳首頁：待確認開啟最新年度明細且涵蓋所有年份，另選年度恢復一般明細', t => {
+test('通知的記帳待確認：開啟最新年度明細且涵蓋所有年份，另選年度恢復一般明細；首頁不再有待確認列', t => {
   const state = yearlyState();
   state.tx.find(x => x.id === 'exp24').rv = 1;
   state.tx.find(x => x.id === 'exp26').rv = 1;
-  const { root, click } = ledgerView(t, state);
-  click('pending');
+  const { root, click, app } = ledgerView(t, state);
+  assert.doesNotMatch(root.innerHTML, /pend-row/);
+  assert.match(root.innerHTML, /id="notif-btn" aria-label="通知，2 筆待確認">.*<span class="ntf-badge">2<\/span>/);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.ViewsLedger.pendingSummary())), { n: 2, text: '其他 2' });
+  app.ViewsLedger.openPending();
   assert.match(root.innerHTML, /class="tb-t">2026 年</);
   assert.match(root.innerHTML, /全部年份的待確認/);
   assert.match(root.innerHTML, /前年度飲食/);

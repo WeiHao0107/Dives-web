@@ -34,7 +34,8 @@ App.Views = (function () {
   // 通知鈴鐺（資產/投資頁右上）：有待確認交易 → 顯示筆數（處理完才消失）；否則有未讀通知 → 紅點
   function notifBtnHtml() {
     const nSplit = App.pendingSplits ? App.pendingSplits().length : 0;
-    const n = (App.Inbox ? App.Inbox.pendingCount() : 0) + nSplit;
+    const nLedger = App.Ledger && App.Ledger.pending ? App.Ledger.pending().length : 0;
+    const n = (App.Inbox ? App.Inbox.pendingCount() : 0) + nSplit + nLedger;
     const mark = n > 0 ? `<span class="ntf-badge">${n > 99 ? '99+' : n}</span>` : S.unreadNotifCount() > 0 ? '<span class="ntf-dot"></span>' : '';
     return `<button class="ref-btn" id="notif-btn" aria-label="通知${n > 0 ? '，' + n + ' 筆待確認' : ''}">${NTF_ICONS.bell}${mark}</button>`;
   }
@@ -60,6 +61,7 @@ App.Views = (function () {
     recurring: NTF_SVG('<path d="M17 3l3 3-3 3"/><path d="M20 6H8a4 4 0 0 0-4 4v1"/><path d="M7 21l-3-3 3-3"/><path d="M4 18h12a4 4 0 0 0 4-4v-1"/>'),
     fut: NTF_SVG('<path d="M4 16.5l5-5 3.5 3.5L20 7.5"/><path d="M14.5 7.5H20V13"/>'),
     split: NTF_SVG('<path d="M4 12h6"/><path d="M10 12l5-6h5"/><path d="M10 12l5 6h5"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
+    ledger: NTF_SVG('<rect x="5" y="3.5" width="14" height="17" rx="2.2"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>'),
     bell: NTF_SVG('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
   };
   // 通知面板：每一列同一種樣式（圖示／標題＋說明／時間）；紫色 = 還沒處理或還沒看過。開啟後一般通知全部標為已讀。
@@ -81,6 +83,8 @@ App.Views = (function () {
       const at = App.Inbox.lastDoneAt(), p = at ? U.taipeiParts(new Date(at)) : null;
       rows += row('inbox', '匯入的交易', `已處理 ${nProc} 筆${p ? ' · 最近 ' + p.month + '/' + p.day : ''} · 可再修改`, '<span class="ntf-go">›</span>', ' go', ' id="ntf-inbox" role="button" tabindex="0"');
     }
+    const lp = App.ViewsLedger && App.ViewsLedger.pendingSummary ? App.ViewsLedger.pendingSummary() : { n: 0 };
+    if (lp.n) rows += row('ledger', lp.n + ' 筆記帳待確認', esc(lp.text), '<span class="ntf-go">›</span>', ' new go', ' id="ntf-ledger" role="button" tabindex="0"');
     rows += list.map(n => row(n.type, esc(n.title), n.body ? esc(n.body) : '', `<span class="ntf-time">${fmtT(n.time)}</span>`, n.read ? '' : ' new')).join('');
     const body = rows ? `<div class="ntf-list">${rows}</div>` : '<div class="empty" style="padding:28px">目前沒有通知</div>';
     const ov = UI.openSheet('通知', body, list.length ? '<button class="btn btn-ghost" id="ntf-clear" style="flex:1">清除全部</button>' : '');
@@ -90,6 +94,8 @@ App.Views = (function () {
     if (cb) cb.addEventListener('click', () => { S.setNotifications([]); UI.closeSheet(); });
     const ib = ov.querySelector('#ntf-inbox');
     if (ib) ib.addEventListener('click', () => { ibx.tab = nPend ? 'pend' : 'done'; openInboxReview(); });
+    const lb = ov.querySelector('#ntf-ledger');
+    if (lb) lb.addEventListener('click', () => { UI.closeSheet(); App.ViewsLedger.openPending(); });
     const sb = ov.querySelector('#ntf-split');
     if (sb) sb.addEventListener('click', openSplitReview);
   }
