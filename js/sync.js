@@ -210,8 +210,21 @@ App.Sync = (function () {
           const ledger = g ? await readGistContent(g, LEDGER_FILE, true) : null;
           ledgerChanged = (await syncDocument(id, ledger, LEDGER)).changed;
         } catch (e) { console.warn('ledger sync failed', e); }
+        // 記帳項目收件匣（dives-ledger-inbox.json，排程腳本寫入，App 只讀）：缺檔不是錯誤；讀失敗不影響其他同步
+        let ledgerAdded = 0;
+        if (g && App.LedgerMail) {
+          try {
+            App.LedgerMail.setFromRemote(await readGistContent(g, App.LedgerMail.FILENAME));
+            const r = App.LedgerMail.autoImport();
+            ledgerAdded = (r.added || 0) + (r.updated || 0);
+            if (ledgerAdded > 0) {
+              ledgerChanged = true;
+              if (App.UI) App.UI.toast('記帳：新增 ' + ledgerAdded + ' 筆', 'success');
+            }
+          } catch (e) { console.warn('ledger inbox failed', e); }
+        }
         setStatus('synced:' + (lastRemote() || localTs()));
-        return { changed: changed || inboxChanged, conflict, ledgerChanged };
+        return { changed: changed || inboxChanged, conflict, ledgerChanged, ledgerAdded };
       } catch (e) { console.warn('sync failed', e); setStatus('error:' + e.message); return { changed: false, error: e.message, ledgerChanged: false }; }
       finally { running = null; }
     })();

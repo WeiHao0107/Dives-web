@@ -354,3 +354,17 @@ test('記帳上傳途中又被編輯 → 維持 dirty', async () => {
   await Sy.pushNow();
   assert.equal(Sy.docStatus('ledger').dirty, true);
 });
+
+test('同步：記帳收件匣檔交給 LedgerMail → 新增紀錄；再同步一次不增加；缺檔不報錯', async () => {
+  await seed();
+  assert.equal((await Sy.pull()).ledgerAdded || 0, 0);              // 沒有收件匣檔：不是錯誤
+  const inbox = { items: [{ id: 'sx1', src: 'test-bank', acct: '示範帳戶甲', date: '2027-01-05', amt: -120, desc: '虛構小吃', hint: 'card', final: false }] };
+  gist.files[App.LedgerMail.FILENAME] = { content: JSON.stringify(inbox) };
+  const r = await Sy.pull();
+  assert.equal(r.ledgerAdded, 1); assert.equal(r.ledgerChanged, true);
+  assert.equal(L.getState().tx.length, 1);
+  const r2 = await Sy.pull();
+  assert.equal(r2.ledgerAdded, 0);
+  assert.equal(L.getState().tx.length, 1);
+  assert.ok(!writes.flat().includes(App.LedgerMail.FILENAME));       // App 不寫這個檔
+});

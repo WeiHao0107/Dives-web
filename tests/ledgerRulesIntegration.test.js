@@ -4,8 +4,7 @@ const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { App, resetStore } = require('./harness');
 const L = App.Ledger, C = App.LedgerCats, R = App.LedgerRules;
-beforeEach(() => { L.usePreview(null); resetStore(); });
-afterEach(() => L.usePreview(null));
+beforeEach(() => { resetStore(); });
 
 const file = (...rows) => ({ name: '示範.csv', text: '分類,明細描述,幣別,金額,消費日,是否排除收支,機構名稱,帳戶名稱\n' +
   rows.map(r => [r.mb, r.n, 'TWD', r.amt, '2026/01/02', '否', '示範銀行', '甲帳戶'].join(',')).join('\n') });

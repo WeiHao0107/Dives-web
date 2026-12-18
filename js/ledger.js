@@ -17,7 +17,6 @@ App.Ledger = (function () {
   // 畫面逐列讀取分類時，不反覆解析整份帳本；跨分頁或同步改了儲存內容就重讀。
   let catsRaw, catsCache;
   function currentCats() {
-    if (preview) return preview.cats;
     const raw = localStorage.getItem('dives_ledger');
     if (catsCache && raw === catsRaw) return catsCache;
     catsCache = getState().cats;
@@ -231,40 +230,13 @@ App.Ledger = (function () {
     return String(n || '').replace(/\s+-\s+(?:卡號(?:尾碼|末四碼)\s*[:：]?\s*\d{4}|[*＊xX•●]{2,}\d{4}|\d{4,})\s*$/, '').trim();
   }
 
-  // 本機預覽 dives-sync 的記帳（暫時）：只放在記憶體，不寫 localStorage、不標記同步，真正的記帳資料不受影響。
-  let preview = null;
-  // dives-sync 只標提示（hint），不分類；照提示對到既有的 Moneybook 分類名，其餘留未分類待確認。
-  const SYNC_HINT_MB = { cardpay: '繳信用卡費', transfer: '帳戶互轉', refund: '信用卡刷退', loan: '貸款', fee: '費用/手續費' };
-
-  function syncPreviewState(data) {
-    const items = (data && data.items) || [], state = emptyState();
-    const tx = items.map(it => {
-      const mb = SYNC_HINT_MB[it.hint] || '';
-      const row = { d: it.date, amt: it.amt, cur: it.cur || 'TWD', mb, n: it.desc || '' };
-      const rec = Object.assign({}, classify(row, {}, state.cats), {
-        id: 'sync-' + it.id, d: it.date, n: it.desc || '', ac: it.acct, mb: mb || it.hint || '',
-        src: 'sync', by: 'map', sg: Math.sign(it.amt), h: hash('sync|' + it.id),
-      });
-      if (it.hint === 'transfer') rec.rv = 1;   // 轉帳可能是房租等實際支出，要人看過
-      return rec;
-    });
-    const dates = tx.map(t => t.d).sort();
-    const imports = dates.length ? [{ at: Date.now(), file: 'dives-sync（本機預覽）', from: dates[0], to: dates[dates.length - 1], added: tx.length, skipped: 0 }] : [];
-    return { ...state, tx, imports };
-  }
-
-  function usePreview(data) { preview = data ? syncPreviewState(data) : null; return preview; }
-  function isPreview() { return !!preview; }
-
   function getState() {
-    if (preview) return preview;
     const state = App.Store.getLedger(), next = migrateState(state);
     if (next !== state) App.Store.setLedger(next);   // 寫入失敗仍可讀新分類，下次載入再試
     return next || emptyState();
   }
 
   function save(state) {
-    if (preview) { preview = state; return true; }   // 預覽中的修改只留在記憶體
     const ok = App.Store.setLedger(state);
     if (ok) App.Sync && App.Sync.markDirty('ledger');
     return ok;
@@ -477,6 +449,7 @@ App.Ledger = (function () {
     const state = getState(), index = state.tx.findIndex(r => r.id === id);
     if (index < 0) return false;
     const record = state.tx[index];
+    if (record.ext && App.LedgerMail) App.LedgerMail.markDeleted(state, record.ext);   // 刪掉的信件項目不會再被自動匯入
     // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來
     if (record.src === 'mb') Object.assign(record, { c: null, k: 'x', g: null, s: '已刪除', by: 'user', rv: 0 });
     else state.tx.splice(index, 1);
@@ -681,6 +654,6 @@ App.Ledger = (function () {
     get EXCL() { return names('excl'); },
     UNCAT, DEFAULT_MAP, hash, catByName, save, summarize, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
     getCfg, setRules, setLists, setOwn, importRulesFile, commitRulesFile,
-    migrateState, getState, usePreview, isPreview, syncPreviewState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
+    migrateState, getState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

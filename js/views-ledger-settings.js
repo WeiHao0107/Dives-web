@@ -344,11 +344,38 @@ App.ViewsLedgerSettings = (function () {
     inp.click();
   }
 
+  /* ---------- 匯入記帳項目檔 ---------- */
+  function importItemsPage(root, onBack) {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      let plan;
+      try { plan = App.LedgerMail.importFile(await f.text()); } catch (e) { return UI.toast(e.message || '讀取失敗', 'error'); }
+      const row = (label, n) => `<div class="s-row s-info"><span class="s-label">${label}</span><span class="s-val">${n}</span></div>`;
+      const range = plan.from && plan.to ? `${esc(plan.from)} ～ ${esc(plan.to)}` : '—';
+      const ov = UI.openSheet('匯入記帳項目檔', `<div class="s-list">${row('新增', plan.add.length)}${row('取代舊麻布', plan.replace.length)}${row('保留手動分類', plan.keptUser)}${row('更新', plan.update.length)}${row('重複', plan.dup)}${row('略過', plan.skipped)}${row('待確認', plan.review)}${row('日期範圍', range)}</div>`,
+        '<button class="btn btn-ghost" id="ii-no">取消</button><button class="btn btn-primary" id="ii-ok">匯入</button>');
+      ov.querySelector('#ii-no').addEventListener('click', UI.closeSheet);
+      ov.querySelector('#ii-ok').addEventListener('click', () => {
+        UI.closeSheet();
+        try {
+          const r = App.LedgerMail.commit(plan);
+          UI.toast(`已匯入：新增 ${r.added}、取代 ${r.replaced}、更新 ${r.updated}`, 'success');
+        } catch (e) { UI.toast(e.message || '匯入失敗', 'error'); }
+        onBack();
+      });
+    });
+    inp.click();
+  }
+
   function open(root, page, onBack) {
     if (page === 'cats') return catsPage(root, onBack);
     if (page === 'rules') return rulesPage(root, onBack);
     if (page === 'lists') return listsPage(root, onBack);
     if (page === 'own') return ownPage(root, onBack);
+    if (page === 'import-items') return importItemsPage(root, onBack);
     if (page === 'import-rules') return importRulesPage(root, onBack);
     throw new Error('未知的設定頁：' + page);
   }

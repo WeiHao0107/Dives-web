@@ -189,3 +189,15 @@ test('收件匣：setFromRemote 內容變了才回 true；autoImport 不做取�
   assert.equal(L.getState().tx.length, 2);
   assert.equal(M.setFromRemote(null), false);
 });
+
+test('刪除信件項目 → done[ext]=d，之後 plan 略過該項目', () => {
+  fresh();
+  run([item('del1')]);
+  const rec = L.getState().tx.find(t => t.ext === 'del1');
+  assert.ok(rec);
+  assert.equal(L.deleteRecord(rec.id), true);
+  assert.equal(L.getState().tx.length, 0);
+  assert.equal(L.getState().done.del1, 'd');
+  const p = M.plan(L.getState(), [item('del1')]);
+  assert.equal(p.add.length, 0);
+});

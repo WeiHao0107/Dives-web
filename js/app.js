@@ -3,7 +3,7 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v198';
+  App.VERSION = 'v199';
 
   const TAB_ORDER = ['assets', 'portfolio', 'ledger', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產
@@ -620,14 +620,6 @@
 
     // 從快取立即顯示
     renderCurrent();
-
-    // 本機暫時預覽：localhost 且網址帶 ?ledger=sync 時，記帳改讀 dives-sync 的 ledger_view.py（含 2026 年）；只在記憶體，不存檔、不同步
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('ledger') === 'sync') {
-      fetch(`http://${location.hostname}:8766/data.json`, { cache: 'no-store' })
-        .then(r => r.json())
-        .then(d => { App.Ledger.usePreview(d); UI.toast(`記帳：dives-sync 本機預覽 ${d.items.length} 筆（不存檔）`); renderCurrent(); })
-        .catch(e => { console.error(e); UI.toast('讀不到 dives-sync（localhost:8766）', 'error'); });
-    }
 
     // App 鎖定：啟用則先顯示鎖定畫面，解鎖後才進背景作業
     if (App.Auth && App.Auth.isEnabled()) {

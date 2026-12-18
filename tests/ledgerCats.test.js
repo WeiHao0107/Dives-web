@@ -4,8 +4,7 @@ const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { App, resetStore } = require('./harness');
 const C = App.LedgerCats, L = App.Ledger;
-beforeEach(() => { L.usePreview(null); resetStore(); });
-afterEach(() => L.usePreview(null));
+beforeEach(() => { resetStore(); });
 const state = () => ({ v: 3, cats: C.defaultCats(), tx: [], map: {}, imports: [], rules: [], lists: [], own: [], done: {} });
 const row = (mb, amt = -100, n = '虛構商店') => ({ mb, amt, n, cur: 'TWD', ac: '示範帳戶', d: '2026-01-02' });
 const fields = r => [r.c, r.k, r.g, r.s];
@@ -284,17 +283,3 @@ test('排除紀錄不進 summarize、月統計或 yearTable', () => {
   }
 });
 
-test('記憶體預覽維持 v3；改分類不寫入真實資料或同步標記', t => {
-  L.addManual({ d: '2026-01-02', a: 100, c: 'need.飲食' });
-  const original = localStorage.getItem('dives_ledger');
-  const dirty = t.mock.method(App.Sync, 'markDirty');
-  const st = L.usePreview({ items: [{ id: 'sample', date: '2026-01-02', amt: -200, desc: '虛構轉帳', acct: '示範帳戶', hint: 'transfer' }] });
-  assert.equal(st.v, 3); assert.equal(L.isPreview(), true);
-  assert.equal(st.tx[0].c, 'excl.帳戶互轉');
-  C.rename(st, 'excl.帳戶互轉', '自己的帳戶'); L.save(st);
-  assert.ok(L.EXCL.includes('自己的帳戶'));
-  assert.equal(L.getState().tx[0].s, '自己的帳戶');
-  assert.equal(localStorage.getItem('dives_ledger'), original);
-  assert.equal(dirty.mock.callCount(), 0);
-  L.usePreview(null); assert.equal(L.getState().tx[0].a, 100);
-});

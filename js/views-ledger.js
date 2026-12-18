@@ -660,7 +660,7 @@ App.ViewsLedger = (function () {
     const imps = (st.imports || []).slice().sort((a, b) => b.at - a.at);
     let status = `記帳資料：${st.tx.length} 筆${cov.through ? '，涵蓋到 ' + slashDate(cov.through) : ''}`;
     let html = `<div class="gd-head"><button class="gd-back" aria-label="返回">‹</button><div class="gd-title">記帳</div><div class="gd-actions"></div></div>
-      <div class="s-list">${row('lgs-import', '匯入 Moneybook 明細')}${row('lgs-map', '分類對應表')}${row('lgs-cats', '分類')}${row('lgs-rules', '自動分類規則')}${row('lgs-lists', '商店清單')}${row('lgs-own', '自己的帳戶')}${row('lgs-irules', '匯入規則檔')}</div>
+      <div class="s-list">${row('lgs-import', '匯入 Moneybook 明細')}${row('lgs-map', '分類對應表')}${row('lgs-cats', '分類')}${row('lgs-rules', '自動分類規則')}${row('lgs-lists', '商店清單')}${row('lgs-own', '自己的帳戶')}${row('lgs-irules', '匯入規則檔')}${row('lgs-iitems', '匯入記帳項目檔')}</div>
       <div class="s-head">匯入紀錄</div>
       <div class="s-list">${imps.length ? imps.map(m => `<div class="s-row s-info"><span class="s-label" style="min-width:0"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.file)}</span><small class="mut">${ymd(m.at)}</small></span><span class="s-val">新增 ${m.added}・跳過 ${m.skipped}</span></div>`).join('') : info('還沒有匯入紀錄', '')}</div>
       <div class="s-head">狀態</div>
@@ -674,7 +674,7 @@ App.ViewsLedger = (function () {
     root.querySelector('#lgs-map').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openMapping(); });
     root.querySelector('#lgs-cats').addEventListener('click', () => App.ViewsLedgerSettings.open(root, 'cats', () => settingsPage(root, onBack)));
     const sub = (id, page) => root.querySelector('#' + id).addEventListener('click', () => App.ViewsLedgerSettings.open(root, page, () => settingsPage(root, onBack)));
-    sub('lgs-rules', 'rules'); sub('lgs-lists', 'lists'); sub('lgs-own', 'own'); sub('lgs-irules', 'import-rules');
+    sub('lgs-rules', 'rules'); sub('lgs-lists', 'lists'); sub('lgs-own', 'own'); sub('lgs-irules', 'import-rules'); sub('lgs-iitems', 'import-items');
     root.querySelector('#lgs-clear').addEventListener('click', () => {
       UI.confirmDialog('要清除全部記帳資料嗎？紀錄、分類對應、匯入紀錄都會被刪除。', () => {
         UI.confirmDialog('再確認一次：清除後無法復原，確定要刪除全部記帳資料嗎？', () => {
