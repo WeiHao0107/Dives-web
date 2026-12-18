@@ -1150,3 +1150,39 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-year-cell small { display: block; font-size: 9px; font-weight: 500; color: var(--sub); line-height: 1.2; }
 .lg-money b { display: block; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
 .lg-money small { display: block; font-size: 11px; font-weight: 500; white-space: nowrap; }
+
+/* 記帳明細：期間列、收支合計、分類列、月份標題與明細列 */
+.lg-period { display: flex; align-items: center; gap: 8px; }
+.lg-pstep { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--divider); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; }
+.lg-pstep:disabled { opacity: .3; }
+.lg-plabel { flex: 1; min-width: 0; text-align: center; font-size: 16px; font-weight: 800; padding: 6px 0; color: var(--text); }
+.lg-sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lg-sumt { text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 2px solid transparent; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.lg-sumt small { display: block; font-size: 12px; color: var(--sub); }
+.lg-sumt b { display: block; font-size: 18px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
+.lg-sumt.on { border-color: var(--gc); background: color-mix(in srgb, var(--gc) 10%, var(--card)); }
+.lg-ch { font-size: 13px; font-weight: 700; color: var(--sub); padding: 2px 4px 0; }
+.cat-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--divider); }
+.cat-row:last-child { border-bottom: none; }
+.cat-row.go { cursor: pointer; }
+.cat-row.go:active { background: var(--soft); }
+.cat-main { flex: 1; min-width: 0; }
+.cat-top { display: flex; align-items: baseline; gap: 6px; }
+.cat-top b { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.cat-top small, .cat-r small { font-size: 11px; color: var(--sub); }
+.cat-bar { height: 4px; border-radius: 2px; background: var(--soft); margin-top: 6px; overflow: hidden; }
+.cat-bar i { display: block; height: 100%; border-radius: 2px; background: var(--gc); }
+.cat-r { flex: none; text-align: right; }
+.cat-r b { display: block; font-size: 14px; font-weight: 700; }
+.lg-mh { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--sub); padding: 10px 4px 6px; }
+.lg-mh .pv { font-weight: 700; }
+.it-row { align-items: center; }
+.it-row .tx-amt { white-space: nowrap; }
+.it-date { flex: none; width: 34px; text-align: center; line-height: 1.1; }
+.it-date small { display: block; font-size: 11px; color: var(--sub); }
+.it-date b { display: block; font-size: 19px; font-weight: 700; margin-top: 2px; }
+.it-s { font-size: 11.5px; font-weight: 700; color: var(--gc); }
+.it-row .tx-sym { margin-top: 1px; }
+.it-ac { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11px; color: var(--sub); min-width: 0; overflow: hidden; }
+.ac-chip { flex: none; padding: 1px 8px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-ink); font-weight: 600; }
+.ac-rest { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -94,13 +94,15 @@ test('記帳導覽：首頁圖表可開啟年度頁，明細只列該年並可�
   assert.match(root.innerHTML, /class="tb-t">2025 年</);
   assert.doesNotMatch(root.innerHTML, /id="ly-chart"/);
   click('tab', 'v', 'list');
-  assert.match(root.innerHTML, /全部 2/);
+  assert.match(root.innerHTML, /全部 1/);
   assert.match(root.innerHTML, /去年度飲食/);
+  assert.doesNotMatch(root.innerHTML, /去年度薪資|前年度|今年飲食|今年薪資|未完月/);
+  click('lkind', 'v', 'inc');
   assert.match(root.innerHTML, /去年度薪資/);
-  assert.doesNotMatch(root.innerHTML, /前年度|今年飲食|今年薪資|未完月/);
+  assert.doesNotMatch(root.innerHTML, /去年度飲食|data-flt/);
   click('sort');
-  assert.doesNotMatch(root.innerHTML, /class="day-h"/);
-  assert.ok(root.innerHTML.indexOf('去年度薪資') < root.innerHTML.indexOf('去年度飲食'));
+  assert.doesNotMatch(root.innerHTML, /class="lg-mh"/);
+  assert.match(root.innerHTML, /去年度薪資/);
 });
 
 const cardOf = (html, cls) => html.split(`class="card ${cls}`)[1].split('<div class="card ')[0];
@@ -137,7 +139,7 @@ test('年度總覽：支出圓餅三列連到大類內頁，每月支出可複�
   const pie = cardOf(root.innerHTML, 'lg-pie');
   assert.equal((pie.match(/<circle/g) || []).length, 1);
   assert.deepEqual([...pie.matchAll(/data-act="grp" data-g="(\w+)"/g)].map(x => x[1]), ['need', 'want', 'debt']);
-  assert.match(pie, /<b>必要<\/b><small>100%<\/small><span class="pv">3\.0萬<\/span>/);
+  assert.match(pie, /<b>必要支出<\/b><small>100%<\/small><span class="pv">3\.0萬<\/span>/);
   assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="(\w+)"/g)].map(x => x[1]), ['need', 'want', 'debt']);
   assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 3);
   assert.equal(mtotal(root.innerHTML), '3.0萬');
@@ -244,8 +246,8 @@ test('年度總覽：點每月支出的月份進明細並只列該月，月份�
   assert.doesNotMatch(root.innerHTML, /id="lg-res"/);
   clickOn(mchart, 'data-ym', '2026-03');
   assert.match(root.innerHTML, /id="lg-res"/);
-  assert.match(root.innerHTML, /data-act="month">3月 ▾<\/button>/);
-  assert.match(root.innerHTML, /class="chip active" data-act="month"/);
+  assert.match(root.innerHTML, /data-act="month">2026年3月<\/button>/);
+  assert.doesNotMatch(root.innerHTML, /chip active" data-act="month"/);
   assert.match(root.innerHTML, /三月房租/);
   assert.doesNotMatch(root.innerHTML, /今年飲食|今年薪資/);
   assert.match(root.innerHTML, /全部 1/);
@@ -254,9 +256,9 @@ test('年度總覽：點每月支出的月份進明細並只列該月，月份�
   click('month');
   assert.deepEqual([...opts.o.map(x => x.label)], ['全年', '12月', '5月', '3月']);
   assert.equal(opts.cur, '03');
-  assert.match(root.innerHTML, /data-act="month">全年 ▾<\/button>/);
+  assert.match(root.innerHTML, /data-act="month">2026年<\/button>/);
   assert.match(root.innerHTML, /今年飲食/);
-  assert.match(root.innerHTML, /全部 5/);
+  assert.match(root.innerHTML, /全部 3/);
 });
 
 test('記帳導覽：大類與細項內頁顯示精確金額，返回年度總覽', t => {
@@ -345,8 +347,9 @@ test('記帳首頁：待確認開啟最新年度明細且涵蓋所有年份，�
   assert.doesNotMatch(root.innerHTML, /去年度飲食|今年薪資/);
   click('home'); click('year', 'year', '2025'); click('tab', 'v', 'list');
   assert.match(root.innerHTML, /去年度飲食/);
-  assert.match(root.innerHTML, /去年度薪資/);
   assert.doesNotMatch(root.innerHTML, /全部年份的待確認|前年度飲食|今年飲食/);
+  click('lkind', 'v', 'inc');
+  assert.match(root.innerHTML, /去年度薪資/);
 });
 
 test('年度畫面：獨立編輯面板也遮罩原幣金額', t => {
@@ -608,4 +611,125 @@ test('年度總覽：股息利息占比不到 2% 也單獨列，投資股利與�
   const inc = cardOf(root.innerHTML, 'lg-incbar');
   assert.match(inc, /股息利息 <span class="pv">0\.1萬<\/span>/);
   assert.doesNotMatch(inc, /其他 <span/);
+});
+
+// ---- 明細頁改版：期間列、收支合計、分類／明細 ----
+const label = html => html.match(/class="lg-plabel" data-act="month">([^<]+)</)[1];
+const stepDisabled = (html, d) => new RegExp('data-act="pstep" data-d="' + d + '"[^>]*disabled').test(html);
+const sumTiles = html => Object.fromEntries([...html.matchAll(/data-v="(inc|exp)" style="[^"]*"><small>[^<]+<\/small><b><span class="pv">([^<]+)</g)].map(x => [x[1], x[2]]));
+
+function listState() {
+  return { v: 2, map: {}, imports: [{ from: '2025-01-01', to: '2026-12-31' }], tx: [
+    { id: 'a1', d: '2025-12-20', a: 700, k: 'exp', g: 'need', s: '飲食', n: '去年尾飲食', ac: '國泰 世華卡' },
+    { id: 'a2', d: '2026-01-03', a: 300, k: 'exp', g: 'need', s: '飲食', n: '一月午餐', ac: '現金' },
+    { id: 'a3', d: '2026-01-04', a: 100, k: 'exp', g: 'want', s: '旅遊', n: '一月車票', ac: '玉山 信用卡 白金' },
+    { id: 'a4', d: '2026-01-05', a: 50, k: 'exp', n: '一月雜項' },
+    { id: 'a5', d: '2026-01-06', a: 40000, k: 'inc', s: '薪資', n: '一月薪資', ac: '玉山 薪轉戶' },
+    { id: 'a6', d: '2026-01-07', a: 9999, k: 'x', s: '轉帳', n: '一月自轉' },
+    { id: 'a7', d: '2026-02-02', a: 200, k: 'exp', g: 'need', s: '飲食', n: '二月午餐', ac: '現金' },
+  ] };
+}
+const DIV = [{ symbol: '2330', date: '2026-01-15', amount: 600 }];
+
+test('明細：從總覽進來預設該年最新有紀錄的月份，‹ › 逐月跨年，到頭停用', t => {
+  const { root, click } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  assert.equal(label(root.innerHTML), '2026年2月');
+  click('pstep', 'd', '-1'); assert.equal(label(root.innerHTML), '2026年1月');
+  click('pstep', 'd', '-1'); assert.equal(label(root.innerHTML), '2025年12月');
+  assert.match(root.innerHTML, /class="tb-t">2025 年</);
+  assert.match(root.innerHTML, /去年尾飲食/);
+  assert.ok(!stepDisabled(root.innerHTML, 1));
+  click('pstep', 'd', '1'); click('pstep', 'd', '1');
+  assert.equal(label(root.innerHTML), '2026年2月');
+  // 往前走到第一個有紀錄年份的一月就停
+  for (let i = 0; i < 13; i++) click('pstep', 'd', '-1');
+  assert.equal(label(root.innerHTML), '2025年1月');
+  assert.ok(stepDisabled(root.innerHTML, -1));
+  click('pstep', 'd', '-1'); assert.equal(label(root.innerHTML), '2025年1月');
+  // 往後走到最後一個有紀錄年份的十二月就停
+  for (let i = 0; i < 23; i++) click('pstep', 'd', '1');
+  assert.equal(label(root.innerHTML), '2026年12月');
+  assert.ok(stepDisabled(root.innerHTML, 1));
+  click('pstep', 'd', '1'); assert.equal(label(root.innerHTML), '2026年12月');
+});
+
+test('明細：全年模式 ‹ › 以年為單位且不超過有紀錄的年份', t => {
+  const { root, click, app } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  app.Views.openChooser = (title, o, cur, cb) => cb('');
+  click('month');
+  assert.equal(label(root.innerHTML), '2026年');
+  assert.ok(stepDisabled(root.innerHTML, 1));
+  assert.ok(!stepDisabled(root.innerHTML, -1));
+  click('pstep', 'd', '-1');
+  assert.equal(label(root.innerHTML), '2025年');
+  assert.ok(stepDisabled(root.innerHTML, -1));
+  assert.doesNotMatch(root.innerHTML, /▾/);
+});
+
+test('明細：收入／支出合計含股利、排除項目不計，點磚塊切換並標示選取', t => {
+  const { root, click, app } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  app.Views.openChooser = (title, o, cur, cb) => cb('01');
+  click('month');
+  assert.deepEqual(sumTiles(root.innerHTML), { inc: '40,600', exp: '450' });
+  assert.match(root.innerHTML, /class="lg-sumt on" data-act="lkind" data-v="exp"/);
+  click('lkind', 'v', 'inc');
+  assert.match(root.innerHTML, /class="lg-sumt on" data-act="lkind" data-v="inc"/);
+  assert.match(root.innerHTML, /一月薪資/);
+  assert.doesNotMatch(root.innerHTML, /一月自轉|一月午餐|data-flt/);
+});
+
+test('明細：分類檢視列出細項（筆數、占比、金額大到小、未分類），收入多一列股利', t => {
+  const { root, click } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  click('pstep', 'd', '-1');
+  click('lview', 'v', 'cats');
+  assert.match(root.innerHTML, /支出分類/);
+  const rows = [...root.innerHTML.matchAll(/class="cat-row go" data-act="cat" data-g="([^"]*)" data-s="([^"]*)"[^>]*>.*?<b>([^<]+)<\/b><small>(\d+) 筆明細<\/small>.*?<span class="pv">([^<]+)<\/span><\/b><small>(\d+%)<\/small>/g)].map(x => x.slice(3));
+  assert.deepEqual(rows, [['飲食', '1', '300', '67%'], ['旅遊', '1', '100', '22%'], ['未分類', '1', '50', '11%']]);
+  assert.match(root.innerHTML, /data-s="未分類"/);
+  assert.match(root.innerHTML, /<span class="tile">未分<\/span>/);
+  click('lkind', 'v', 'inc');
+  assert.match(root.innerHTML, /收入分類/);
+  const inc = [...root.innerHTML.matchAll(/class="cat-row( go)?"[^>]*>.*?<b>([^<]+)<\/b><small>([^<]+)<\/small>.*?<small>(\d+%)<\/small>/g)].map(x => [!!x[1], x[2], x[3], x[4]]);
+  assert.deepEqual(inc, [[true, '薪資', '1 筆明細', '99%'], [false, '投資股利', '現金股利', '1%']]);
+});
+
+test('明細：點分類列帶著大類與細項回到明細，可用 ✕ 清掉', t => {
+  const { root, click } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026'); click('tab', 'v', 'list');
+  click('pstep', 'd', '-1');
+  click('lview', 'v', 'cats');
+  click('cat', 's', '旅遊');
+  assert.match(root.innerHTML, /class="seg-btn active" data-act="lview" data-v="items"/);
+  assert.match(root.innerHTML, /data-act="clearsub">旅遊 ✕</);
+  assert.match(root.innerHTML, /一月車票/);
+  assert.doesNotMatch(root.innerHTML, /一月午餐|一月雜項/);
+  click('clearsub');   // 大類條件（非必要）仍在
+  assert.match(root.innerHTML, /一月車票/);
+  assert.doesNotMatch(root.innerHTML, /data-act="clearsub"|一月午餐/);
+  click('lview', 'v', 'cats'); click('cat', 's', '未分類');
+  assert.match(root.innerHTML, /data-act="clearsub">未分類 ✕</);
+  assert.match(root.innerHTML, /一月雜項/);
+  assert.doesNotMatch(root.innerHTML, /一月午餐|一月車票/);
+});
+
+test('明細：依月份分組、帳戶拆成標籤與文字、金額正負號、排除項目只在開關打開後出現', t => {
+  const { root, click, app } = ledgerView(t, listState(), DIV);
+  click('year', 'year', '2026');
+  app.Views.openChooser = (title, o, cur, cb) => cb('');
+  click('tab', 'v', 'list'); click('month');
+  const html = root.innerHTML;
+  assert.deepEqual([...html.matchAll(/class="lg-mh"><span>([^<]+)<\/span><span class="pv">([^<]*)</g)].map(x => [x[1], x[2]]),
+    [['2026年2月', '200'], ['2026年1月', '450']]);
+  assert.match(html, /<div class="it-date"><small>1月<\/small><b>3<\/b><\/div>/);
+  assert.match(html, /<span class="ac-chip">玉山<\/span><span class="ac-rest">信用卡 白金<\/span>/);
+  assert.match(html, /<span class="ac-chip">現金<\/span><\/div>/);
+  assert.match(html, /class="it-s">旅遊<\/div><div class="tx-sym">一月車票<\/div>/);
+  assert.match(html, /<div class="tx-amt">-<span class="pv">300<\/span>/);
+  click('lkind', 'v', 'inc');
+  assert.match(root.innerHTML, /<div class="tx-amt" style="color:[^"]*">\+<span class="pv">40,000<\/span>/);
+  assert.doesNotMatch(root.innerHTML, /一月自轉/);
 });
