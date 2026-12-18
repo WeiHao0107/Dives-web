@@ -108,7 +108,7 @@ App.ViewsLedger = (function () {
 
   function homeHtml(m) {
     const years = homeYears(m), range = years.length === 1 ? years[0] : `${years[0]}–${years[years.length - 1]}`;
-    let html = frameHtml(`<span class="lg-title">${range} 累計</span>` + V().eyeBtnHtml('lg-eye') + V().addWithRefreshHtml());
+    let html = frameHtml(`<span class="lg-title">${range} 累計</span>` + V().addWithRefreshHtml());
     const inc = m.rows.reduce((sum, r) => sum + r.inc, 0), exp = m.rows.reduce((sum, r) => sum + r.exp, 0);
     html += `<div class="lg-tiles">${tileHtml('累計總收入', inc)}${tileHtml('累計總支出', exp)}${tileHtml('總淨累積', inc - exp)}</div>`;
     html += '<div class="card lg-chart"><div class="card-h"><span class="card-t">每年收入 vs 支出</span></div><div id="ly-chart"></div></div>';
@@ -398,7 +398,6 @@ App.ViewsLedger = (function () {
     res.scrollTop = top;
     bindActions(root);
     bindRes(root);
-    V().maskAmounts(res);
   }
   function bindRes(root) {
     const res = root.querySelector('#lg-res');
@@ -478,7 +477,6 @@ App.ViewsLedger = (function () {
       : canSplit ? '<button class="btn btn-ghost" id="rf-split">拆分</button>' : '';
     const foot = `${edit && !isKid ? '<button class="btn btn-danger" id="rf-del">刪除</button>' : ''}${splitBtns}<button class="btn btn-ghost" id="rf-cancel">取消</button><button class="btn btn-primary" id="rf-save">儲存</button>`;
     const ov = UI.openSheet(edit ? '編輯紀錄' : '新增紀錄', body, foot);
-    V().maskAmounts(ov);
     const loanSt = bindLoan(ov, rec);
     const cat = ov.querySelector('#rf-cat');
     // 說明沒改就不覆寫：n 存的是原文（含卡號尾碼），顯示的是清理後的版本
@@ -866,7 +864,6 @@ App.ViewsLedger = (function () {
     if (App.Sync && App.Sync.enabled()) html += info(App.Sync.docStatus('ledger').dirty ? '有變更尚未同步' : '已同步', '');
     html += `</div><div class="s-list" style="margin-top:16px"><button class="s-row s-danger" id="lgs-clear"><span class="s-label">清除全部記帳資料</span></button></div><div style="height:16px"></div>`;
     root.innerHTML = `<div class="page-full">${html}</div>`;
-    V().maskAmounts(root);
     root.querySelector('.gd-back').addEventListener('click', onBack);
     root.querySelector('#lgs-import').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openImport(); });
     root.querySelector('#lgs-map').addEventListener('click', () => { V().resetSettingsNav(); App.switchTab('ledger'); openMapping(); });
@@ -895,7 +892,6 @@ App.ViewsLedger = (function () {
       root.innerHTML = `<div class="page"><div class="page-full">${lv.page.type === 'import' ? previewHtml() : mappingPageHtml()}</div></div>`;
       if (top2) root.querySelector('.page-full').scrollTop = top2;
       bindSubPage(root);
-      V().maskAmounts(root);
       return;
     }
     if (lv.page && lv.page.type === 'import') lv.page = null;   // 預覽已丟掉（例如切分頁後回來）
@@ -922,7 +918,6 @@ App.ViewsLedger = (function () {
     bind(root);
     bindCommon(root);
     bindRes(root);
-    V().maskAmounts(root);
   }
 
   // ＋ 鈕、搜尋框、漏斗、每一列的點擊（開編輯面板）
@@ -944,8 +939,6 @@ App.ViewsLedger = (function () {
 
   function bind(root) {
     V().bindRefresh(root);
-    const eye = root.querySelector('#lg-eye');
-    if (eye) eye.addEventListener('click', () => { S.setPrivacy(!S.getPrivacy()); draw(root, true); });
     bindActions(root);
   }
 

@@ -64,7 +64,7 @@ test('記帳首頁：累計完整月份收支含股息，逐年表新到舊且�
   assert.doesNotMatch(root.innerHTML.split('class="card lg-chart"')[0], /lg-tile-yoy/);
   assert.deepEqual([...root.innerHTML.matchAll(/class="lg-year-row" data-act="year" data-year="(\d+)"/g)].map(x => x[1]), ['2026', '2025', '2024']);
   assert.doesNotMatch(root.innerHTML, /lg-year-row on|data-act="tab"/);
-  assert.match(root.innerHTML, /id="lg-eye"/);
+  assert.doesNotMatch(root.innerHTML, /id="lg-eye"/);   // 記帳不放隱藏金額的眼睛
   assert.match(root.innerHTML, /id="notif-btn"/);
   assert.match(root.innerHTML, /id="lg-add"/);
   assert.equal((chart.innerHTML.match(/class="vl"/g) || []).length, 6);
@@ -355,7 +355,7 @@ test('通知的記帳待確認：開啟最新年度明細且涵蓋所有年份�
   assert.match(root.innerHTML, /去年度薪資/);
 });
 
-test('年度畫面：獨立編輯面板也遮罩原幣金額', t => {
+test('記帳不遮金額：資產頁開了隱藏金額，編輯面板的原幣金額照常顯示', t => {
   const { app } = ledgerView(t, { v: 2, tx: [], map: {}, imports: [] });
   const privacy = App.Store.getPrivacy();
   t.after(() => App.Store.setPrivacy(privacy));
@@ -367,7 +367,7 @@ test('年度畫面：獨立編輯面板也遮罩原幣金額', t => {
     return { querySelector: () => field, querySelectorAll: s => s.includes('.pv') ? [amount] : [] };
   };
   app.ViewsLedger.openRecordForm({ id: 'foreign', d: '2026-12-01', k: 'x', cur: 'USD', fa: 99, n: '外幣紀錄', s: '已排除' });
-  assert.equal(amount.textContent, '＊＊＊＊');
+  assert.equal(amount.textContent, 'USD 99');
 });
 
 test('年度畫面：可選取涵蓋但沒有交易的年份，明細維持該空年度', t => {
