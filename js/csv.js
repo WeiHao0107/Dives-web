@@ -168,7 +168,7 @@ App.Csv = (function () {
   }
 
   // 記帳分段的欄位順序（備份格式；與 spec §6 的 Record 一致）
-  const LEDGER_COLS = ['id', 'd', 'a', 'k', 'g', 's', 'n', 'ac', 'mb', 'src', 'h', 'by', 'rv', 'sg', 'cur', 'fa', 'memo'];
+  const LEDGER_COLS = ['id', 'd', 'a', 'k', 'g', 's', 'n', 'ac', 'mb', 'src', 'h', 'by', 'rv', 'sg', 'cur', 'fa', 'memo', 'parent', 'split'];
   const LEDGER_NUM = ['rv', 'sg', 'fa'];                 // 讀回要變回數字（a 另外處理）
   const LEDGER_KEEP = ['id', 'd', 'k', 's', 'n', 'ac'];  // 一定存在的字串欄位（空字串也保留）
   const SECTION_RE = /^# (TRANSACTIONS|SNAPSHOTS|ACCOUNTS|GROUPS|DIVIDENDS|RECURRING|META|SETTINGS|FUTURES|LEDGER|LEDGER_MAP|LEDGER_IMPORTS)[ \t]*\r?$/gm;
@@ -201,6 +201,7 @@ App.Csv = (function () {
         if (c === 'a') rec.a = num(v);                          // 外幣列 a 為 null
         else if (c === 'g') rec.g = v === '' ? null : v;
         else if (LEDGER_KEEP.includes(c)) rec[c] = v;
+        else if (c === 'split') { if (v === 'true') rec.split = true; }
         else if (v !== '') rec[c] = LEDGER_NUM.includes(c) ? Number(v) : v;
       });
       if (rec.rv === undefined) rec.rv = 0;

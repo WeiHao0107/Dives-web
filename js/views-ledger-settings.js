@@ -135,7 +135,7 @@ App.ViewsLedgerSettings = (function () {
       if (w.text.eq) p.push('等於 ' + csv(w.text.eq));
       if (w.text.list) p.push('屬於清單 ' + w.text.list.map(id => ((st.lists || []).find(l => l.id === id) || { name: id }).name).join('／'));
     }
-    return (p.join('，') || '（無條件）') + ' → ' + catName(st, r.then && r.then.c);
+    return (p.join('，') || '（無條件）') + ' → ' + (r.then && r.then.split ? '拆成 ' + r.then.split.length + ' 份' : catName(st, r.then && r.then.c));
   }
 
   function catOptions(st, sel) {
@@ -202,9 +202,25 @@ App.ViewsLedgerSettings = (function () {
       <div class="fld-l">分到子分類</div><select class="input" id="rf-c">${catOptions(st, t.c)}</select>
       <div class="fld-l">改名</div><select class="input" id="rf-nm"><option value="">不改</option><option value="set"${nameMode === 'set' ? ' selected' : ''}>設定為</option><option value="prefix"${nameMode === 'prefix' ? ' selected' : ''}>加前綴</option></select>
       <input class="input" id="rf-nv" value="${esc(nameMode ? t.name[nameMode] : '')}" style="margin-top:6px">
-      ${t.split || t.loan ? '<div class="hint" style="margin-top:8px">拆分／貸款連動：階段 4（目前唯讀，保留原設定）</div>' : '<div class="hint" style="margin-top:8px">拆分、貸款連動：階段 4</div>'}`;
+      <div class="fld-l">拆分（選填；2～6 份，金額留空＝剩下的，只能有一份留空；設了拆分就不用上面的子分類）</div><div id="rf-sp"></div><button class="btn btn-ghost" id="rf-spadd" style="margin-top:6px">＋ 加一份</button>
+      ${t.loan ? '<div class="hint" style="margin-top:8px">貸款連動：階段 4 後半（目前唯讀，保留原設定）</div>' : '<div class="hint" style="margin-top:8px">貸款連動：階段 4 後半</div>'}`;
     const ov = UI.openSheet(rule ? '編輯規則' : '新增規則', body, '<button class="btn btn-ghost" id="rf-no">取消</button><button class="btn btn-primary" id="rf-ok">儲存</button>');
     ['data-ac', 'data-hint', 'data-list'].forEach(a => bindChips(ov, a));
+    const sp = (t.split || []).map(p => ({ c: p.c || '', amt: p.amt === undefined ? '' : String(p.amt), name: p.name || '' }));
+    const spBox = ov.querySelector('#rf-sp');
+    const drawSp = () => {
+      spBox.innerHTML = sp.map((r, i) => `<div data-i="${i}" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><select class="input sp-c" style="flex:1 1 40%;min-width:0">${catOptions(st, r.c)}</select><input class="input sp-a" type="number" placeholder="金額（留空＝剩下）" style="flex:1 1 30%;min-width:0" value="${esc(r.amt)}"><input class="input sp-n" placeholder="名稱（選填）" style="flex:1 1 100%" value="${esc(r.name)}"><button class="btn btn-ghost sp-x">移除</button></div>`).join('');
+      spBox.querySelectorAll('[data-i]').forEach(el => {
+        const i = +el.dataset.i;
+        el.querySelector('.sp-c').addEventListener('change', e => { sp[i].c = e.target.value; });
+        el.querySelector('.sp-a').addEventListener('input', e => { sp[i].amt = e.target.value; });
+        el.querySelector('.sp-n').addEventListener('input', e => { sp[i].name = e.target.value; });
+        el.querySelector('.sp-x').addEventListener('click', () => { sp.splice(i, 1); drawSp(); });
+      });
+      ov.querySelector('#rf-spadd').style.display = sp.length >= 6 ? 'none' : '';
+    };
+    drawSp();
+    ov.querySelector('#rf-spadd').addEventListener('click', () => { if (sp.length < 6) { sp.push({ c: '', amt: '', name: '' }); drawSp(); } });
     ov.querySelector('#rf-no').addEventListener('click', UI.closeSheet);
     ov.querySelector('#rf-ok').addEventListener('click', () => {
       const val = id => ov.querySelector(id).value.trim();
@@ -233,7 +249,14 @@ App.ViewsLedgerSettings = (function () {
         if (!val('#rf-nv')) return UI.toast('請填改名的文字', 'error');
         then.name = { [val('#rf-nm')]: ov.querySelector('#rf-nv').value };
       }
-      if (t.split) then.split = t.split;
+      if (sp.length) {
+        if (sp.length < 2) return UI.toast('拆分至少要 2 份', 'error');
+        if (sp.some(r => !r.c)) return UI.toast('每一份都要選子分類', 'error');
+        if (sp.filter(r => r.amt.trim() === '').length > 1) return UI.toast('金額留空的只能有一份', 'error');
+        if (sp.some(r => r.amt.trim() !== '' && !(Number.isInteger(Number(r.amt)) && Number(r.amt) > 0))) return UI.toast('金額要是正整數', 'error');
+        then.c = null;
+        then.split = sp.map(r => ({ c: r.c, ...(r.amt.trim() !== '' ? { amt: Number(r.amt) } : {}), ...(r.name.trim() ? { name: r.name.trim() } : {}) }));
+      }
       if (t.loan) then.loan = t.loan;
       const next = { id: rule ? rule.id : App.Store.uuid(), on: rule ? rule.on !== false : true, name: val('#rf-name') || '未命名規則', when, then };
       UI.closeSheet();

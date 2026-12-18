@@ -295,7 +295,7 @@ App.Ledger = (function () {
   function previewImport(files) {
     const state = getState(), cfg = getCfg(state);
     const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
-    const manual = new Set(state.tx.filter(r => r.src === 'manual').map(r => r.d + '|' + r.a));
+    const manual = new Set(state.tx.filter(r => r.src === 'manual' && !r.parent).map(r => r.d + '|' + r.a));
     const preview = { add: [], skipped: 0, bad: 0, counts: { exp: 0, inc: 0, x: 0 }, rv: 0, cats: [], files: [], errors: [], excl: { flagged: 0, foreign: 0, mismatch: 0 } };
     const cats = new Map(), batches = [];
     for (const file of files) {
@@ -417,6 +417,7 @@ App.Ledger = (function () {
     const state = getState(), record = state.tx.find(r => r.id === id);
     if (!record) return null;
     const next = { ...record }, nextCats = { cats: [...state.cats] };
+    if (record.parent || record.split) { patch = { ...patch }; delete patch.a; }   // 拆分的金額只能從拆分畫面改
     // 編輯只改可編輯欄位；原始來源、方向與雜湊必須保留，重匯才不會新增第二筆。
     for (const key of ['d', 'a', 'k', 'g', 's', 'n', 'ac', 'memo', 'rv']) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
@@ -442,6 +443,7 @@ App.Ledger = (function () {
     }
     state.cats = nextCats.cats;
     Object.assign(record, next);
+    if (record.split) for (const ch of children(state, record.id)) Object.assign(ch, { d: record.d, ac: record.ac });
     return save(state) ? record : null;
   }
 
@@ -449,15 +451,73 @@ App.Ledger = (function () {
     const state = getState(), index = state.tx.findIndex(r => r.id === id);
     if (index < 0) return false;
     const record = state.tx[index];
+    if (record.parent) return false;   // 子紀錄不能單獨刪，要取消拆分
+    if (record.split) { removeChildren(state, record.id); delete record.split; }
     if (record.ext && App.LedgerMail) App.LedgerMail.markDeleted(state, record.ext);   // 刪掉的信件項目不會再被自動匯入
     // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來
     if (record.src === 'mb') Object.assign(record, { c: null, k: 'x', g: null, s: '已刪除', by: 'user', rv: 0 });
-    else state.tx.splice(index, 1);
+    else state.tx.splice(state.tx.indexOf(record), 1);
+    return save(state);
+  }
+
+  /* ---------- 拆分 ---------- */
+  function children(state, parentId) { return state.tx.filter(r => r.parent === parentId); }
+  function removeChildren(state, parentId) { state.tx = state.tx.filter(r => r.parent !== parentId); }
+
+  // 純函式：依 parts 算出子紀錄；2～6 份、子分類存在、合計等於原金額，否則回 null。
+  // 沒寫 amt 的那一份（至多一份）＝剩下的金額。opts.by／opts.rule 標記來源。
+  function splitParts(state, rec, parts, opts = {}) {
+    if (!rec || !Number.isInteger(rec.a) || rec.a <= 0 || !Array.isArray(parts) || parts.length < 2 || parts.length > 6) return null;
+    let fixed = 0, rest = 0;
+    for (const p of parts) {
+      if (!p || typeof p !== 'object' || !state.cats.some(c => c.id === p.c)) return null;
+      if (p.name !== undefined && typeof p.name !== 'string') return null;
+      if (p.amt === undefined || p.amt === null || p.amt === '') rest++;
+      else {
+        if (!Number.isFinite(p.amt) || p.amt <= 0) return null;
+        fixed += Math.round(p.amt);
+      }
+    }
+    if (rest > 1 || (rest ? fixed >= rec.a : fixed !== rec.a)) return null;
+    const by = opts.by || 'user';
+    return parts.map(p => {
+      const amt = p.amt === undefined || p.amt === null || p.amt === '' ? rec.a - fixed : Math.round(p.amt);
+      const name = p.name && p.name.trim() ? p.name.trim() : rec.n;
+      const ch = { id: App.Store.uuid(), parent: rec.id, d: rec.d, a: amt, sg: rec.sg, c: p.c, ...C.derive(p.c, state.cats, rec.sg),
+        n: name, ac: rec.ac || '', src: rec.src, by };
+      if (by === 'rule' && opts.rule) ch.rule = opts.rule;
+      return ch;
+    });
+  }
+
+  // 把 rec 標成拆分原紀錄並換上新的子紀錄（呼叫端已驗證過 kids）
+  function attachSplit(state, rec, kids) {
+    removeChildren(state, rec.id);
+    rec.split = true; rec.rv = 0;
+    state.tx.push(...kids);
+  }
+
+  function splitRecord(id, parts, by = 'user', rule) {
+    const state = getState(), rec = state.tx.find(r => r.id === id);
+    if (!rec || rec.parent) return null;
+    const kids = splitParts(state, rec, parts, { by, rule });
+    if (!kids) return null;
+    attachSplit(state, rec, kids);
+    return save(state) ? { parent: rec, children: kids } : null;
+  }
+
+  function unsplit(parentId) {
+    const state = getState(), rec = state.tx.find(r => r.id === parentId);
+    if (!rec || !rec.split) return false;
+    removeChildren(state, parentId);
+    delete rec.split;
+    rec.by = 'user';   // 使用者取消的，規則不再自動拆回去
+    rec.rv = rec.c === null || !state.cats.some(c => c.id === rec.c) ? 1 : 0;
     return save(state);
   }
 
   function clearAll() { return save(emptyState()); }
-  function pending() { return getState().tx.filter(r => r.rv === 1); }
+  function pending() { return getState().tx.filter(r => r.rv === 1); }   // 拆分原紀錄只在金額變動時才會是 rv:1，要算
 
   function demoState(year) {
     const state = emptyState();
@@ -540,6 +600,7 @@ App.Ledger = (function () {
   function summarize(tx) {
     const result = { exp: 0, inc: 0, count: 0, byGroup: { need: 0, want: 0, debt: 0, none: 0 }, bySub: {}, byInc: {} };
     for (const t of tx) {
+      if (t.split) continue;   // 拆分原紀錄不計入，只算子紀錄
       if (t.k === 'exp') {
         const group = t.g || 'none', sub = group + '|' + t.s;
         result.exp += t.a;
@@ -654,6 +715,6 @@ App.Ledger = (function () {
     get EXCL() { return names('excl'); },
     UNCAT, DEFAULT_MAP, hash, catByName, save, summarize, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
     getCfg, setRules, setLists, setOwn, importRulesFile, commitRulesFile,
-    migrateState, getState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
+    migrateState, getState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, splitRecord, unsplit, splitParts, attachSplit, children, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

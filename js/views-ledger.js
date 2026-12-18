@@ -225,7 +225,7 @@ App.ViewsLedger = (function () {
         html += `<div class="card pad0 lg-subs" style="--gc:${gi.color}"><div class="list-h"><span>細項</span><span>${rows.length} 項</span></div><div class="lg-subs-body">${rows.map(([s, a]) => `<div class="sub2" data-act="sub" data-g="${page.g}" data-s="${esc(s)}"><div class="sub2-l"><b>${esc(s)}</b></div><span class="sub-bar"><i style="width:${(a / mx * 100).toFixed(1)}%"></i></span><div class="sub2-r"><b><span class="pv">${fmt(a)}</span></b><small>${v ? Math.round(a / v * 100) : 0}%</small></div><span class="chev">›</span></div>`).join('') || '<div class="tx-row mut">沒有紀錄</div>'}</div></div>`;
       }
     }
-    const count = m.tx.filter(t => t.k === 'exp' && yearOf(t, m.sel) && (t.g || NONE) === page.g && (!isSub || t.s === page.s)).length;
+    const count = m.tx.filter(t => !t.split && t.k === 'exp' && yearOf(t, m.sel) && (t.g || NONE) === page.g && (!isSub || t.s === page.s)).length;
     return html + `<button class="btn btn-ghost lg-tolist" data-act="tolist">看 ${m.sel} 年明細（${count} 筆）›</button>`;
   }
 
@@ -263,7 +263,7 @@ App.ViewsLedger = (function () {
   // 所選期間（一個月或全年）的紀錄；不受搜尋、篩選影響
   function periodRows(state) {
     const ys = recYears(state.tx), year = lv.year === null ? ys[ys.length - 1] : lv.year;
-    return state.tx.filter(t => yearOf(t, year) && (!lv.month || t.d.slice(5, 7) === lv.month));
+    return state.tx.filter(t => !t.split && yearOf(t, year) && (!lv.month || t.d.slice(5, 7) === lv.month));
   }
   function periodDividends() {
     const C = App.Calc;
@@ -330,7 +330,8 @@ App.ViewsLedger = (function () {
   function scoped(state) {
     const q = lv.q.trim().toLowerCase(), all = !!q || lv.onlyPending;
     const kinds = (all ? ['exp', 'inc'] : [lv.lkind]).concat(lv.showX ? ['x'] : []);
-    let rows = all ? state.tx : periodRows(state);
+    // 拆分原紀錄不列出（只算子紀錄）；只有金額變動被標待確認的原紀錄要留在待確認清單
+    let rows = all ? state.tx.filter(t => !t.split || (lv.onlyPending && t.rv === 1)) : periodRows(state);
     rows = lv.onlyPending ? rows.filter(t => t.rv === 1) : rows.filter(t => kinds.includes(t.k));
     if (lv.fac) rows = rows.filter(t => t.ac === lv.fac);
     if (q) rows = rows.filter(t => [L.cleanDesc(t.n), t.n, t.s, t.memo].some(x => String(x || '').toLowerCase().includes(q)));
@@ -346,7 +347,7 @@ App.ViewsLedger = (function () {
     const amtHtml = `<div class="tx-amt"${isInc ? ` style="color:${UI.pnlColor(1)}"` : ''}>${sign}<span class="pv">${amt}</span></div>`;
     const ac = String(t.ac || ''), i = ac.indexOf(' ');
     const acHtml = ac ? `<div class="it-ac"><span class="ac-chip">${esc(i < 0 ? ac : ac.slice(0, i))}</span>${i < 0 ? '' : `<span class="ac-rest">${esc(ac.slice(i + 1))}</span>`}</div>` : '';
-    return `<div class="tx-row it-row${isX ? ' x' : ''}" data-rid="${esc(t.id)}" style="--gc:${gc}"><div class="it-date"><small>${+t.d.slice(5, 7)}月</small><b>${+t.d.slice(8, 10)}</b></div><div class="tx-main"><div class="it-s">${esc(isX ? (t.s ? t.s + '（不計）' : '不計') : (t.s || '未分類'))}</div><div class="tx-sym">${esc(L.cleanDesc(t.n))}${t.rv === 1 ? '<span class="rv">待確認</span>' : ''}</div>${acHtml}</div>${amtHtml}</div>`;
+    return `<div class="tx-row it-row${isX ? ' x' : ''}" data-rid="${esc(t.id)}" style="--gc:${gc}"><div class="it-date"><small>${+t.d.slice(5, 7)}月</small><b>${+t.d.slice(8, 10)}</b></div><div class="tx-main"><div class="it-s">${esc(isX ? (t.s ? t.s + '（不計）' : '不計') : (t.s || '未分類'))}</div><div class="tx-sym">${esc(L.cleanDesc(t.n))}${t.parent ? '<span class="rv tag-split">拆</span>' : t.split ? '<span class="rv tag-split">已拆分</span>' : ''}${t.rv === 1 ? '<span class="rv">待確認</span>' : ''}</div>${acHtml}</div>${amtHtml}</div>`;
   }
 
   function resHtml() {
@@ -460,13 +461,17 @@ App.ViewsLedger = (function () {
     };
     const body = `${srcNote()}${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}
       <div class="seg seg-wide" id="rf-kind">${Object.keys(KIND_LABEL).map(k => `<button class="seg-btn${f.k === k ? ' active' : ''}" data-v="${k}">${KIND_LABEL[k]}</button>`).join('')}</div>
-      <div class="amt-in"><small>金額 (TWD)</small>${foreign ? `<div class="rf-fx">原幣金額：<span class="pv">${esc(rec.cur)} ${esc(rec.fa)}</span></div>` : ''}<input class="input amt-field" id="rf-a" type="number" inputmode="numeric" min="1" step="1" placeholder="${foreign ? '換算成台幣的金額' : '0'}" value="${foreign ? '' : val(edit ? rec.a : '')}"></div>
+      <div class="amt-in"><small>金額 (TWD)</small>${foreign ? `<div class="rf-fx">原幣金額：<span class="pv">${esc(rec.cur)} ${esc(rec.fa)}</span></div>` : ''}<input class="input amt-field" id="rf-a" type="number"${edit && (rec.parent || rec.split) ? ' disabled' : ''} inputmode="numeric" min="1" step="1" placeholder="${foreign ? '換算成台幣的金額' : '0'}" value="${foreign ? '' : val(edit ? rec.a : '')}"></div>
       <div id="rf-cat">${catHtml()}</div>
       <div class="fld-l">日期</div><input class="input" id="rf-d" type="date" value="${val(edit ? rec.d : U.isoDate())}">
       <div class="fld-l">說明</div><input class="input" id="rf-n" type="text" value="${val(edit ? L.cleanDesc(rec.n) : '')}">
       <div class="fld-l">帳戶</div><input class="input" id="rf-ac" type="text" list="rf-acl" value="${val(edit ? rec.ac : '')}"><datalist id="rf-acl">${accts.map(a => `<option value="${esc(a)}"></option>`).join('')}</datalist>
       <div class="fld-l">備註（選填）</div><input class="input" id="rf-m" type="text" value="${val(edit ? rec.memo : '')}">`;
-    const foot = `${edit ? '<button class="btn btn-danger" id="rf-del">刪除</button>' : ''}<button class="btn btn-ghost" id="rf-cancel">取消</button><button class="btn btn-primary" id="rf-save">儲存</button>`;
+    const isKid = edit && !!rec.parent, isParent = edit && !!rec.split;
+    const canSplit = edit && !isKid && !isParent && !foreign && Number.isInteger(rec.a) && rec.a > 1 && (rec.k === 'exp' || rec.k === 'inc');
+    const splitBtns = isKid || isParent ? '<button class="btn btn-ghost" id="rf-esplit">編輯拆分</button><button class="btn btn-ghost" id="rf-unsplit">取消拆分</button>'
+      : canSplit ? '<button class="btn btn-ghost" id="rf-split">拆分</button>' : '';
+    const foot = `${edit && !isKid ? '<button class="btn btn-danger" id="rf-del">刪除</button>' : ''}${splitBtns}<button class="btn btn-ghost" id="rf-cancel">取消</button><button class="btn btn-primary" id="rf-save">儲存</button>`;
     const ov = UI.openSheet(edit ? '編輯紀錄' : '新增紀錄', body, foot);
     V().maskAmounts(ov);
     const cat = ov.querySelector('#rf-cat');
@@ -522,14 +527,68 @@ App.ViewsLedger = (function () {
       if (!L.updateRecord(rec.id, patch)) return err('儲存失敗');
       UI.closeSheet(); UI.toast('已儲存', 'success'); redraw();
     });
+    const parentOf = () => isKid ? L.getState().tx.find(r => r.id === rec.parent) : rec;
+    const sp = ov.querySelector('#rf-split');
+    if (sp) sp.addEventListener('click', () => { UI.closeSheet(); openSplitSheet(rec); });
+    const esp = ov.querySelector('#rf-esplit');
+    if (esp) esp.addEventListener('click', () => { const par = parentOf(); if (!par) return err('找不到原紀錄'); UI.closeSheet(); openSplitSheet(par); });
+    const usp = ov.querySelector('#rf-unsplit');
+    if (usp) usp.addEventListener('click', () => UI.confirmDialog('要取消拆分嗎？子紀錄會刪除，原紀錄恢復成一筆（要重新分類）。', () => {
+      const par = parentOf();
+      if (!par || !L.unsplit(par.id)) return UI.toast('取消失敗', 'error');
+      UI.toast('已取消拆分', 'success'); redraw();
+    }, '取消拆分'));
     const del = ov.querySelector('#rf-del');
     if (del) del.addEventListener('click', () => {
       // 匯入的紀錄只改成不計入（保留雜湊），否則下次重匯又會跑回來
       const imported = rec.src === 'mb';
-      UI.confirmDialog(imported ? '這筆是從 Moneybook 匯入的，刪除後會改成「不計入」保留下來，之後重新匯入才不會又跑出來。確定嗎？' : '要刪除這筆紀錄嗎？刪除後無法復原。', () => {
+      UI.confirmDialog(isParent ? '這筆已拆分，刪除會連子紀錄一起刪除，無法復原。確定嗎？' : imported ? '這筆是從 Moneybook 匯入的，刪除後會改成「不計入」保留下來，之後重新匯入才不會又跑出來。確定嗎？' : '要刪除這筆紀錄嗎？刪除後無法復原。', () => {
         if (!L.deleteRecord(rec.id)) return UI.toast('刪除失敗', 'error');
         UI.toast(imported ? '已改成不計入' : '已刪除', 'success'); redraw();
       }, '刪除');
+    });
+  }
+
+  // 拆分畫面：2～6 份，每份子分類、金額、名稱；合計等於原金額才能儲存
+  function openSplitSheet(rec) {
+    const st = L.getState(), total = rec.a;
+    const groups = (rec.k === 'inc' ? ['inc'] : ['need', 'want', 'debt']).map(id => ({ id, name: (App.LedgerCats.BIG.find(b => b.id === id) || {}).name || id,
+      subs: st.cats.filter(c => c.g === id).sort((a, b) => a.order - b.order) }));
+    const usable = id => groups.some(g => g.subs.some(c => c.id === id));
+    const kids = rec.split ? L.children(st, rec.id) : [];
+    const rows = kids.length ? kids.map(k => ({ c: k.c, amt: String(k.a), name: k.n === rec.n ? '' : k.n }))
+      : [{ c: usable(rec.c) ? rec.c : '', amt: '', name: '' }, { c: '', amt: '', name: '' }];
+    const opts = sel => `<option value=""${sel ? '' : ' selected'}>選子分類</option>` + groups.map(g => g.subs.length ? `<optgroup label="${esc(g.name)}">${g.subs.map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : '').join('');
+    const rowHtml = (r, i) => `<div class="sp-row" data-i="${i}"><div class="sp-top"><select class="input sp-c">${opts(r.c)}</select><input class="input sp-a" type="number" inputmode="numeric" min="1" step="1" placeholder="金額" value="${esc(r.amt)}">${rows.length > 2 ? '<button class="btn btn-ghost sp-x" aria-label="刪除這份">✕</button>' : ''}</div><input class="input sp-n" type="text" maxlength="40" placeholder="名稱（不填＝${esc(L.cleanDesc(rec.n) || '原說明')}）" value="${esc(r.name)}"></div>`;
+    const body = `<div class="rf-fx">原金額：<span class="pv">${fmt(total)}</span>　<b id="sp-left"></b></div><div id="sp-rows"></div>${'' }<button class="btn btn-ghost" id="sp-add" style="margin-top:8px">＋ 加一份</button>`;
+    const ov = UI.openSheet(rec.split ? '編輯拆分' : '拆分', body, '<button class="btn btn-ghost" id="sp-cancel">取消</button><button class="btn btn-primary" id="sp-save" disabled>儲存</button>');
+    const box = ov.querySelector('#sp-rows');
+    const sync = () => {
+      const sum = rows.reduce((a, r) => a + (Number(r.amt) > 0 ? Math.round(Number(r.amt)) : 0), 0), left = total - sum;
+      ov.querySelector('#sp-left').textContent = '剩餘 ' + left.toLocaleString('en-US');
+      const ok = left === 0 && rows.every(r => r.c && Number.isInteger(Number(r.amt)) && Number(r.amt) > 0);
+      ov.querySelector('#sp-save').disabled = !ok;
+      ov.querySelector('#sp-add').style.display = rows.length >= 6 ? 'none' : '';
+    };
+    const draw2 = () => {
+      box.innerHTML = rows.map(rowHtml).join('');
+      box.querySelectorAll('.sp-row').forEach(el => {
+        const i = +el.dataset.i;
+        el.querySelector('.sp-c').addEventListener('change', e => { rows[i].c = e.target.value; sync(); });
+        el.querySelector('.sp-a').addEventListener('input', e => { rows[i].amt = e.target.value; sync(); });
+        el.querySelector('.sp-n').addEventListener('input', e => { rows[i].name = e.target.value; });
+        const x = el.querySelector('.sp-x');
+        if (x) x.addEventListener('click', () => { rows.splice(i, 1); draw2(); });
+      });
+      sync();
+    };
+    draw2();
+    ov.querySelector('#sp-add').addEventListener('click', () => { if (rows.length < 6) { rows.push({ c: '', amt: '', name: '' }); draw2(); } });
+    ov.querySelector('#sp-cancel').addEventListener('click', UI.closeSheet);
+    ov.querySelector('#sp-save').addEventListener('click', () => {
+      const parts = rows.map(r => ({ c: r.c, amt: Math.round(Number(r.amt)), ...(r.name.trim() ? { name: r.name.trim() } : {}) }));
+      if (!L.splitRecord(rec.id, parts)) return UI.toast('拆分失敗，請確認金額合計', 'error');
+      UI.closeSheet(); UI.toast('已拆分', 'success'); redraw();
     });
   }
 

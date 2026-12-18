@@ -28,6 +28,11 @@ App.LedgerMail = (function () {
     const amt = Number.isFinite(it.amt) ? it.amt : it.famt;
     const hit = R().classify({ acct: it.acct, amt, desc: it.desc, cp: it.cp, hint: it.hint }, cfg);
     const usable = hit && hit.c && state.cats.some(c => c.id === hit.c);
+    // 規則命中且拆分有效：原紀錄不計入（c:null、split），子紀錄在 build 時產生；無效拆分走下面的未分類待確認
+    if (hit && hit.split && !it.excl && !isForeign(it)) {
+      const probe = { id: '', d: it.date, a: Math.round(Math.abs(amt)), sg: Math.sign(amt) || 1, n: hit.name !== undefined ? hit.name : (it.desc || ''), ac: it.acct || '', src: 'mail' };
+      if (L().splitParts(state, probe, hit.split)) return { c: null, by: 'rule', rule: hit.rule, name: hit.name, rv: 0, split: hit.split };
+    }
     // 麻布已標「排除收支」：只接受排除類的結果，不讓規則或對應表把它算回收支（同舊麻布匯入的「已排除」）
     if (it.excl) {
       const isExcl = id => state.cats.some(c => c.id === id && c.g === 'excl');
@@ -63,12 +68,18 @@ App.LedgerMail = (function () {
     Object.assign(rec, C().derive(c, state.cats, rec.sg));
     if (dec.x) Object.assign(rec, { k: 'x', g: null, s: '已排除', rv: 0 });
     if (foreign) Object.assign(rec, { cur: it.cur, fa: Math.abs(amt), k: 'x', g: null, s: '外幣', rv: 1 });
-    else if (c === null && !dec.x) rec.rv = 1;
+    else if (c === null && !dec.x && !dec.split) rec.rv = 1;
+    if (dec.split) { rec.split = true; rec.rv = 0; }
     return rec;
   }
 
+  // 新紀錄若是拆分原紀錄，回傳要一起寫入的子紀錄
+  function kidsOf(rec, dec, state) {
+    return rec.split ? L().splitParts(state, rec, dec.split, { by: 'rule', rule: dec.rule }) || [] : [];
+  }
+
   function plan(state, items, opts = {}) {
-    const out = { add: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, from: null, to: null, file: opts.file || FILENAME };
+    const out = { add: [], kids: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, from: null, to: null, file: opts.file || FILENAME };
     const cfg = getCfg(state), done = state.done || {};
     const alias = { ...(state.acctAlias || {}) };
     const list = (Array.isArray(items) ? items : []).filter(it => {
@@ -98,7 +109,7 @@ App.LedgerMail = (function () {
         if (it.cp && JSON.stringify(it.cp) !== JSON.stringify(own.cp)) patch.cp = it.cp;
         if (it.hint && it.hint !== own.hint) patch.hint = it.hint;
         if (own.a !== null && Math.round(Math.abs(amt)) !== own.a && own.rv !== 1) patch.rv = 1;
-        if (own.by !== 'user' && Object.keys(patch).some(k => k !== 'rv')) {
+        if (own.by !== 'user' && !own.split && Object.keys(patch).some(k => k !== 'rv')) {
           const dec = decide(it, cfg, state);
           if (dec.c !== own.c) Object.assign(patch, { c: dec.c, ...C().derive(dec.c, state.cats, own.sg), ...(dec.x ? { k: 'x', g: null, s: '已排除' } : {}), by: dec.by, rule: dec.rule, rv: dec.rv || patch.rv || own.rv || 0 });
           if (dec.name !== undefined) patch.n = dec.name;
@@ -113,10 +124,12 @@ App.LedgerMail = (function () {
         counts.set(key, n);
         const old = byHash.get(L().hash(key + '|' + n));
         if (old && !used.has(old.id)) {
-          if (opts.noReplace || old.s === '已刪除') { out.skipped++; continue; }
+          if (opts.noReplace || old.s === '已刪除' || old.split) { out.skipped++; continue; }
           used.add(old.id);
-          const rec = build(it, decide(it, cfg, state), state);
+          const dec = decide(it, cfg, state);
+          const rec = build(it, dec, state);
           if (old.by === 'user') {
+            delete rec.split;
             Object.assign(rec, { c: old.c, by: 'user' }, C().derive(old.c, state.cats, rec.sg));
             if (old.memo !== undefined) rec.memo = old.memo;
             if (old.c === null) rec.rv = 1; else delete rec.rv;
@@ -124,18 +137,21 @@ App.LedgerMail = (function () {
           }
           if (rec.rv === 1) out.review++;
           out.replace.push({ oldId: old.id, rec });
+          out.kids.push(...kidsOf(rec, dec, state));
           continue;
         }
       } else {
         const limit = it.src === 'tcb-visa-bill' || it.src === 'tcb-visa' ? 7 : 1;
         const a = Math.round(Math.abs(it.amt));
-        const hit = state.tx.some(r => r.src === 'mb' && alias[r.ac] !== undefined && alias[r.ac] === it.acct
+        const hit = state.tx.some(r => r.src === 'mb' && !r.parent && alias[r.ac] !== undefined && alias[r.ac] === it.acct
           && r.a === a && Math.abs(dayNum(r.d) - dayNum(it.date)) <= limit);
         if (hit) { out.dup++; continue; }
       }
-      const rec = build(it, decide(it, cfg, state), state);
+      const dec = decide(it, cfg, state);
+      const rec = build(it, dec, state);
       if (rec.rv === 1) out.review++;
       out.add.push(rec);
+      out.kids.push(...kidsOf(rec, dec, state));
     }
     for (const r of [...out.add, ...out.replace.map(x => x.rec)]) {
       if (out.from === null || r.d < out.from) out.from = r.d;
@@ -150,10 +166,12 @@ App.LedgerMail = (function () {
     const exts = new Set(state.tx.map(r => r.ext).filter(Boolean));
     const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
     let added = 0, updated = 0, replaced = 0;
+    const kids = p.kids || [], landed = new Set();
     for (const u of p.update) {
       const rec = state.tx.find(r => r.id === u.id);
       if (!rec) continue;
       Object.assign(rec, u.patch);
+      if (rec.split && u.patch.d) for (const ch of state.tx) if (ch.parent === rec.id) ch.d = rec.d;
       updated++;
     }
     for (const x of p.replace) {
@@ -162,6 +180,7 @@ App.LedgerMail = (function () {
       state.tx.splice(i, 1, x.rec);
       exts.add(x.rec.ext); seen.add(x.rec.h);
       state.done[x.rec.ext] = 'i';
+      landed.add(x.rec.id);
       replaced++;
     }
     for (const rec of p.add) {
@@ -169,8 +188,10 @@ App.LedgerMail = (function () {
       state.tx.push(rec);
       exts.add(rec.ext); seen.add(rec.h);
       state.done[rec.ext] = 'i';
+      landed.add(rec.id);
       added++;
     }
+    for (const kid of kids) if (landed.has(kid.parent)) state.tx.push(kid);
     if (Object.keys(p.alias || {}).length) state.acctAlias = { ...(state.acctAlias || {}), ...p.alias };
     if (added + replaced + updated > 0) {
       state.imports = state.imports || [];

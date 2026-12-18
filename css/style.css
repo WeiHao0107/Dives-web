@@ -1187,3 +1187,11 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .it-ac { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11px; color: var(--sub); min-width: 0; overflow: hidden; }
 .ac-chip { flex: none; padding: 1px 8px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-ink); font-weight: 600; }
 .ac-rest { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 拆分 */
+.tag-split { color: var(--accent); border-color: var(--accent); }
+.sp-row { margin-top: 10px; }
+.sp-top { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.sp-top .sp-c { flex: 1 1 0; min-width: 0; }
+.sp-top .sp-a { flex: 0 0 96px; width: 96px; }
+.sp-x { padding: 4px 8px; }

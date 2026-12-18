@@ -95,7 +95,10 @@ App.LedgerRules = (function () {
     for (const rec of state.tx) {
       if (!eligible(rec)) continue;
       const result = classify(fromRecord(rec), cfg);
-      if (result && result.c !== rec.c) changes.push({ id: rec.id, from: rec.c, to: result.c, rule: result.rule });
+      if (!result) continue;
+      const kids = result.split && state.cats && App.Ledger.splitParts(state, rec, result.split);
+      if (kids) changes.push({ id: rec.id, from: rec.c, to: null, rule: result.rule, split: result.split });
+      else if (result.c !== rec.c) changes.push({ id: rec.id, from: rec.c, to: result.c, rule: result.rule });
     }
     return { changes };
   }
@@ -106,7 +109,16 @@ App.LedgerRules = (function () {
     for (const change of changes) {
       const rec = records.get(change.id);
       // 試跑後可能已手動改判、拆分、移類或刪除；不套用過期的變更。
-      if (!rec || !eligible(rec) || rec.c !== change.from || rec.c === change.to) continue;
+      if (!rec || !eligible(rec) || rec.c !== change.from) continue;
+      if (change.split) {
+        const kids = App.Ledger.splitParts(state, rec, change.split, { by: 'rule', rule: change.rule });
+        if (!kids) continue;
+        Object.assign(rec, { c: null, ...C.derive(null, state.cats, rec.sg), by: 'rule', rule: change.rule });
+        App.Ledger.attachSplit(state, rec, kids);
+        count++;
+        continue;
+      }
+      if (rec.c === change.to) continue;
       if (change.to !== null && !state.cats.some(cat => cat.id === change.to)) continue;
       Object.assign(rec, { c: change.to, ...C.derive(change.to, state.cats, rec.sg), by: 'rule', rule: change.rule });
       // 既有待確認可能來自重複或外幣等原因，不能因改分類而清掉。
