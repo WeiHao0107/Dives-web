@@ -11,6 +11,7 @@ const SHELL = [
   './js/ledger-cats.js',
   './js/ledger.js',
   './js/ledger-rules.js',
+  './js/ledger-mail.js',
   './js/zipaes.js',
   './js/futures.js',
   './js/calc.js',
