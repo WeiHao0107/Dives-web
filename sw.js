@@ -10,6 +10,7 @@ const SHELL = [
   './js/store.js',
   './js/ledger-cats.js',
   './js/ledger.js',
+  './js/ledger-rules.js',
   './js/zipaes.js',
   './js/futures.js',
   './js/calc.js',
