@@ -201,3 +201,30 @@ test('刪除信件項目 → done[ext]=d，之後 plan 略過該項目', () => {
   const p = M.plan(L.getState(), [item('del1')]);
   assert.equal(p.add.length, 0);
 });
+
+test('麻布已標排除收支：對到排除子分類，否則維持已排除；規則不能把它算回收支', () => {
+  const s = fresh(); s.rules = rules; L.save(s);
+  run([
+    item('x1', { amt: 3000, desc: '虛構轉入', hint: 'transfer', mb: '帳戶互轉', excl: true }),
+    item('x2', { amt: -800, mb: '旅遊', excl: true }),                // 「虛構小吃」會命中飲食規則
+    item('x3', { amt: 500, desc: '虛構入帳', hint: 'transfer', mb: '尚未分類', excl: true }),
+  ]);
+  const by = Object.fromEntries(L.getState().tx.map(r => [r.ext, r]));
+  assert.deepEqual([by.x1.c, by.x1.k], ['excl.帳戶互轉', 'x']);
+  assert.deepEqual([by.x2.c, by.x2.k, by.x2.s, by.x2.rv], [null, 'x', '已排除', 0]);
+  assert.deepEqual([by.x3.c, by.x3.k, by.x3.s, by.x3.rv], [null, 'x', '已排除', 0]);
+  const sum = L.summarize(L.getState().tx);
+  assert.deepEqual([sum.exp, sum.inc], [0, 0]);
+});
+
+test('未分類的流入算在收入（未分類），不會灌進支出', () => {
+  fresh();
+  run([item('n1', { amt: 2000, desc: '虛構不明入帳', hint: 'transfer' }), item('n2', { amt: -300, desc: '虛構不明扣款', hint: 'other' })]);
+  const by = Object.fromEntries(L.getState().tx.map(r => [r.ext, r]));
+  assert.deepEqual([by.n1.c, by.n1.k, by.n1.s, by.n1.rv], [null, 'inc', '未分類', 1]);
+  assert.deepEqual([by.n2.c, by.n2.k, by.n2.s, by.n2.rv], [null, 'exp', '未分類', 1]);
+  const sum = L.summarize(L.getState().tx);
+  assert.deepEqual([sum.exp, sum.inc], [300, 2000]);
+  assert.deepEqual(C.derive(null, L.getState().cats, 1), { k: 'inc', g: null, s: '未分類' });
+  assert.deepEqual(C.derive(null, L.getState().cats), { k: 'exp', g: null, s: '未分類' });
+});

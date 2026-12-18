@@ -27,7 +27,16 @@ App.LedgerMail = (function () {
   function decide(it, cfg, state) {
     const amt = Number.isFinite(it.amt) ? it.amt : it.famt;
     const hit = R().classify({ acct: it.acct, amt, desc: it.desc, cp: it.cp, hint: it.hint }, cfg);
-    if (hit && hit.c && state.cats.some(c => c.id === hit.c)) {
+    const usable = hit && hit.c && state.cats.some(c => c.id === hit.c);
+    // 麻布已標「排除收支」：只接受排除類的結果，不讓規則或對應表把它算回收支（同舊麻布匯入的「已排除」）
+    if (it.excl) {
+      const isExcl = id => state.cats.some(c => c.id === id && c.g === 'excl');
+      if (usable && isExcl(hit.c)) return { c: hit.c, by: 'rule', rule: hit.rule, name: hit.name, rv: 0 };
+      const res = it.mb ? L().classify({ mb: it.mb, amt, cur: 'TWD', n: it.raw || it.desc, excl: false }, state.map || {}, state.cats) : null;
+      if (res && res !== 'skip' && res.c && isExcl(res.c)) return { c: res.c, by: 'map', rv: 0 };
+      return { c: null, by: 'map', rv: 0, x: true };
+    }
+    if (usable) {
       return { c: hit.c, by: 'rule', rule: hit.rule, name: hit.name, rv: 0 };
     }
     if (it.mb && !hit) {
@@ -51,9 +60,10 @@ App.LedgerMail = (function () {
     if (it.hint) rec.hint = it.hint;
     if (it.mb) rec.mb = it.mb;
     if (dec.rule) rec.rule = dec.rule;
-    Object.assign(rec, C().derive(c, state.cats));
+    Object.assign(rec, C().derive(c, state.cats, rec.sg));
+    if (dec.x) Object.assign(rec, { k: 'x', g: null, s: '已排除', rv: 0 });
     if (foreign) Object.assign(rec, { cur: it.cur, fa: Math.abs(amt), k: 'x', g: null, s: '外幣', rv: 1 });
-    else if (c === null) rec.rv = 1;
+    else if (c === null && !dec.x) rec.rv = 1;
     return rec;
   }
 
@@ -90,7 +100,7 @@ App.LedgerMail = (function () {
         if (own.a !== null && Math.round(Math.abs(amt)) !== own.a && own.rv !== 1) patch.rv = 1;
         if (own.by !== 'user' && Object.keys(patch).some(k => k !== 'rv')) {
           const dec = decide(it, cfg, state);
-          if (dec.c !== own.c) Object.assign(patch, { c: dec.c, ...C().derive(dec.c, state.cats), by: dec.by, rule: dec.rule, rv: dec.rv || patch.rv || own.rv || 0 });
+          if (dec.c !== own.c) Object.assign(patch, { c: dec.c, ...C().derive(dec.c, state.cats, own.sg), ...(dec.x ? { k: 'x', g: null, s: '已排除' } : {}), by: dec.by, rule: dec.rule, rv: dec.rv || patch.rv || own.rv || 0 });
           if (dec.name !== undefined) patch.n = dec.name;
         }
         if (Object.keys(patch).length) out.update.push({ id: own.id, patch }); else out.dup++;
@@ -107,7 +117,7 @@ App.LedgerMail = (function () {
           used.add(old.id);
           const rec = build(it, decide(it, cfg, state), state);
           if (old.by === 'user') {
-            Object.assign(rec, { c: old.c, by: 'user' }, C().derive(old.c, state.cats));
+            Object.assign(rec, { c: old.c, by: 'user' }, C().derive(old.c, state.cats, rec.sg));
             if (old.memo !== undefined) rec.memo = old.memo;
             if (old.c === null) rec.rv = 1; else delete rec.rv;
             out.keptUser++;

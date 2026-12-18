@@ -185,7 +185,7 @@ App.Ledger = (function () {
     }
     // 零元沒有流入或流出方向；保留待確認，不默默捨棄。
     if (row.amt === 0) return Object.assign(result, { s: '方向不符', rv: 1 });
-    return Object.assign(result, C.derive(null, cats), { rv: 1 });
+    return Object.assign(result, C.derive(null, cats, Math.sign(row.amt)), { rv: 1 });
   }
 
   // 64 位元 FNV-1a（UTF-16 位元組）：同步產生穩定的去重值，不儲存組合原字串。
@@ -352,7 +352,7 @@ App.Ledger = (function () {
       // 預覽開著時分類也可能改名、移動或刪除；提交前以目前的分類為準。
       if (record.c !== null) {
         if (!state.cats.some(cat => cat.id === record.c)) { record.c = null; record.rv = 1; }
-        Object.assign(record, C.derive(record.c, state.cats));
+        Object.assign(record, C.derive(record.c, state.cats, record.sg));
       }
       state.tx.push(record);
     }
@@ -395,7 +395,7 @@ App.Ledger = (function () {
       if (m !== 'skip') Object.assign(rec, { c: m.c, k: m.k, g: m.g, s: m.s, rv: m.rv, by: 'map' });
       delete rec.rule;
     } else {
-      Object.assign(rec, { c: null, ...C.derive(null, state.cats), by: 'rule', rv: 1 });
+      Object.assign(rec, { c: null, ...C.derive(null, state.cats, rec.sg), by: 'rule', rv: 1 });
       delete rec.rule;
     }
     return save(state) ? rec : null;
@@ -425,7 +425,7 @@ App.Ledger = (function () {
     if (reclassify) {
       next.c = has(patch, 'c') ? patch.c : inputCat({ k: next.k, g: next.g, s: next.s }, nextCats);
       if (!nextCats.cats.some(cat => cat.id === next.c)) next.c = null;
-      Object.assign(next, C.derive(next.c, nextCats.cats));
+      Object.assign(next, C.derive(next.c, nextCats.cats, next.sg));
     }
     const foreign = record.cur !== undefined && record.cur !== 'TWD';
     if (foreign && (next.k === 'exp' || next.k === 'inc') && (!Number.isInteger(next.a) || next.a <= 0)) return null;

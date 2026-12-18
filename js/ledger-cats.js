@@ -34,9 +34,10 @@ App.LedgerCats = (function () {
     return BIG.flatMap(b => NAMES[b.id].map((name, order) => ({ id: b.id + '.' + name, g: b.id, name, order })));
   }
 
-  function derive(c, cats) {
+  // sg：紀錄方向（正為流入）。未分類的流入算在收入那側，不可灌進支出。
+  function derive(c, cats, sg) {
     const cat = cats.find(cat => cat.id === c);
-    if (!cat) return { k: 'exp', g: null, s: '未分類' };
+    if (!cat) return { k: sg > 0 ? 'inc' : 'exp', g: null, s: '未分類' };
     return { k: cat.g === 'inc' ? 'inc' : cat.g === 'excl' ? 'x' : 'exp',
       g: cat.g === 'inc' || cat.g === 'excl' ? null : cat.g, s: cat.name };
   }
@@ -79,7 +80,7 @@ App.LedgerCats = (function () {
     state.cats.splice(state.cats.indexOf(cat), 1);
     renumber(state, cat.g);
     for (const r of state.tx || []) if (r.c === id) {
-      Object.assign(r, { c: moveTo }, derive(moveTo, state.cats));
+      Object.assign(r, { c: moveTo }, derive(moveTo, state.cats, r.sg));
       if (moveTo === null) r.rv = 1;
     }
     for (const rule of state.rules || []) {
@@ -141,7 +142,7 @@ App.LedgerCats = (function () {
       if (r.k === 'x' && (c === null || ['已排除', '外幣', '方向不符', '已刪除'].includes(r.s))) {
         return { ...r, c, k: 'x', g: null, rv: 1 };
       }
-      return { ...r, c, ...derive(c, cats), ...(c === null ? { rv: 1 } : {}) };
+      return { ...r, c, ...derive(c, cats, r.sg), ...(c === null ? { rv: 1 } : {}) };
     });
     return { ...state, v: 3, cats, tx, map, rules: [], lists: [], own: [], done: {} };
   }

@@ -48,7 +48,7 @@ test('classify：依分類對應（附錄 A）', () => {
   assert.deepEqual(C('利息所得', '705'), ['inc', null, '股息利息', 0]);
   assert.deepEqual(C('繳信用卡費', '-16713'), ['x', null, '繳卡費', 0]);
   assert.deepEqual(C('貸款繳納', '12000'), 'skip');
-  assert.deepEqual(C('尚未分類', '500'), ['exp', null, '未分類', 1]);
+  assert.deepEqual(C('尚未分類', '500'), ['inc', null, '未分類', 1]);   // 未分類的流入算收入那側
 });
 test('classify：不看說明、不看金額', () => {
   assert.equal(one({ mb: '旅遊', n: '白馬雪具', amt: '-11877' }).s, '旅遊');
@@ -63,7 +63,7 @@ test('classify：排除旗標優先、外幣、方向不符、沒對應的分類
   const wrong = one({ mb: '飲食', amt: '100' });
   assert.deepEqual([wrong.k, wrong.s, wrong.rv], ['x', '方向不符', 1]);
   assert.deepEqual(C('寵物', '-500'), ['exp', null, '未分類', 1]);
-  assert.deepEqual(C('寵物', '500'), ['exp', null, '未分類', 1]);
+  assert.deepEqual(C('寵物', '500'), ['inc', null, '未分類', 1]);
 });
 test('resolveMap：使用者 > 內建 > 同名細項', () => {
   assert.deepEqual(L.resolveMap('健康', { 健康: { k: 'exp', g: 'want', s: '運動' } }), { k: 'exp', g: 'want', s: '運動' });

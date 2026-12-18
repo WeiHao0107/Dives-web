@@ -108,7 +108,7 @@ App.LedgerRules = (function () {
       // 試跑後可能已手動改判、拆分、移類或刪除；不套用過期的變更。
       if (!rec || !eligible(rec) || rec.c !== change.from || rec.c === change.to) continue;
       if (change.to !== null && !state.cats.some(cat => cat.id === change.to)) continue;
-      Object.assign(rec, { c: change.to, ...C.derive(change.to, state.cats), by: 'rule', rule: change.rule });
+      Object.assign(rec, { c: change.to, ...C.derive(change.to, state.cats, rec.sg), by: 'rule', rule: change.rule });
       // 既有待確認可能來自重複或外幣等原因，不能因改分類而清掉。
       if (change.to === null) rec.rv = 1;
       count++;
