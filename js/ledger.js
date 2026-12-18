@@ -1,49 +1,29 @@
 /* =========================================================================
  * ledger.js — Moneybook 明細解析、分類對應與匯入紀錄（純運算，無 DOM）
  * 設計：docs/superpowers/specs/2026-12-10-ledger-design.md §4 §7 附錄 A
- * 歸類只依原分類、排除旗標、幣別與金額方向；不依說明或金額大小猜測。
+ * 歸類依原分類、排除旗標、幣別與金額方向；「其他」流入另辨識退款。
  * ======================================================================= */
 window.App = window.App || {};
 
 App.Ledger = (function () {
-  const GROUPS = [
-    { id: 'need', name: '必要支出', subs: ['居住', '水電通訊', '飲食', '交通', '家用與個人', '醫療保健', '保險', '稅金與規費', '現金消費'] },
-    { id: 'want', name: '非必要支出', subs: ['美食', '旅遊', '購物', '3C 與家電', '運動', '訂閱', '娛樂', '學習與興趣', '贈禮'] },
-    { id: 'debt', name: '負債還款', subs: ['貸款'] },
-  ];
-  const INCOME_TYPES = ['薪資', '獎金', '利息', '其他'];
+  const C = App.LedgerCats;
   const UNCAT = '未分類';
-  const DEFAULT_MAP = {
-    '貸款': { k: 'exp', g: 'debt', s: '貸款' },
-    '住家': { k: 'exp', g: 'need', s: '居住' },
-    '稅金': { k: 'exp', g: 'need', s: '稅金與規費' },
-    '保險': { k: 'exp', g: 'need', s: '保險' },
-    '飲食': { k: 'exp', g: 'need', s: '飲食' },
-    '生活用品': { k: 'exp', g: 'need', s: '家用與個人' },
-    '交通': { k: 'exp', g: 'need', s: '交通' },
-    '電子票證加值': { k: 'exp', g: 'need', s: '交通' },
-    '現金消費': { k: 'exp', g: 'need', s: '現金消費' },
-    '費用/手續費': { k: 'exp', g: 'need', s: '稅金與規費' },
-    '健康': { k: 'exp', g: 'need', s: '醫療保健' },
-    '訂閱': { k: 'exp', g: 'want', s: '訂閱' },
-    '休閒娛樂': { k: 'exp', g: 'want', s: '娛樂' },
-    '運動': { k: 'exp', g: 'want', s: '運動' },
-    '購物': { k: 'exp', g: 'want', s: '購物' },
-    '旅遊': { k: 'exp', g: 'want', s: '旅遊' },
-    '贈禮': { k: 'exp', g: 'want', s: '贈禮' },
-    '薪資': { k: 'inc', s: '薪資' },
-    '獎金': { k: 'inc', s: '獎金' },
-    '利息所得': { k: 'inc', s: '利息' },
-    '其他': { k: 'inc', s: '其他' },
-    '帳戶互轉': { k: 'x' },
-    '繳信用卡費': { k: 'x' },
-    '信用卡刷退': { k: 'x' },
-    '代墊支出': { k: 'x' },
-    '代墊費用': { k: 'x' },
-    '貸款繳納': { k: 'x' },
-    '借款': { k: 'x' },
-    '尚未分類': { k: 'x' },
-  };
+  const DEFAULT_MAP = C.MB_DEFAULT;
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  function catByName(state, g, name) { return state.cats.find(c => c.g === g && c.name === name); }
+  function names(g, cats = currentCats()) { return cats.filter(c => c.g === g).sort((a, b) => a.order - b.order).map(c => c.name); }
+  function emptyState() { return C.migrate({ v: 2, tx: [], map: {}, imports: [] }); }
+  // 畫面逐列讀取分類時，不反覆解析整份帳本；跨分頁或同步改了儲存內容就重讀。
+  let catsRaw, catsCache;
+  function currentCats() {
+    if (preview) return preview.cats;
+    const raw = localStorage.getItem('dives_ledger');
+    if (catsCache && raw === catsRaw) return catsCache;
+    catsCache = getState().cats;
+    catsRaw = localStorage.getItem('dives_ledger');
+    return catsCache;
+  }
 
   // 舊大類／細項 → 新標籤；依已存分類遷移，不能重跑 Moneybook 對應而蓋掉手動改判。
   const OLD_GROUPS = {
@@ -54,10 +34,10 @@ App.Ledger = (function () {
   };
 
   function migrateState(state) {
-    if (!state) return state;
+    if (!state || state.v === 3) return state;
     let changed = state.v !== 2;
     const migrate = r => {
-      if (!r || r.k !== 'exp' || !r.g || GROUPS.some(g => g.id === r.g)) return r;
+      if (!r || r.k !== 'exp' || !r.g || ['need', 'want', 'debt'].includes(r.g)) return r;
       const old = Object.prototype.hasOwnProperty.call(OLD_GROUPS, r.g) ? OLD_GROUPS[r.g] : null;
       const pair = old && Object.prototype.hasOwnProperty.call(old, r.s) ? old[r.s] : [null, UNCAT];
       changed = true;
@@ -65,7 +45,7 @@ App.Ledger = (function () {
     };
     // v2 也逐筆檢查：舊裝置可能把舊分類帶回來。未變動時保留物件，避免每次讀取都重寫。
     const tx = state.tx.map(migrate), map = Object.fromEntries(Object.entries(state.map || {}).map(([mb, t]) => [mb, migrate(t)]));
-    return changed ? { ...state, v: 2, tx, map } : state;
+    return C.migrate(changed ? { ...state, v: 2, tx, map } : state);
   }
 
   function parseCsv(text) {
@@ -149,35 +129,64 @@ App.Ledger = (function () {
     return { rows, from, to: gap >= 0 && gap <= 31 ? exported : last, bad };
   }
 
-  function resolveMap(mb, userMap) {
-    // 分類名稱來自檔案，不可把物件繼承的 constructor 等屬性當成對應。
-    if (userMap && Object.prototype.hasOwnProperty.call(userMap, mb)) return userMap[mb];
-    if (Object.prototype.hasOwnProperty.call(DEFAULT_MAP, mb)) return DEFAULT_MAP[mb];
-    for (const group of GROUPS) {
-      if (group.subs.includes(mb)) return { k: 'exp', g: group.id, s: mb };
-    }
-    if (INCOME_TYPES.includes(mb)) return { k: 'inc', s: mb };
-    return null;
+  // 舊畫面仍傳 k/g/s；輸入轉成 id 後，名稱與種類以目前分類為準。
+  function targetCat(target, cats) {
+    if (target == null || typeof target === 'string') return target || null;
+    if (has(target, 'c')) return target.c;
+    const g = target.k === 'inc' ? 'inc' : target.k === 'x' ? 'excl' : target.g;
+    const cat = catByName({ cats }, g, target.s);
+    if (cat) return cat.id;
+    return C.migrate({ v: 2, tx: [target], map: {} }).tx[0].c;
   }
 
-  function classify(row, userMap) {
+  function inputCat(target, state) {
+    let c = targetCat(target, state.cats);
+    // 相容舊畫面的泛用不計入選項；新寫入仍有明確的排除子分類。
+    if (target && !has(target, 'c') && target.k === 'x' && c === null) {
+      c = (catByName(state, 'excl', '已排除') || {}).id || C.add(state, 'excl', '已排除');
+    }
+    return c;
+  }
+
+  function resolveCat(mb, userMap, cats) {
+    // 分類名稱來自檔案，不讀取 constructor 等繼承屬性。
+    if (userMap && has(userMap, mb)) return targetCat(userMap[mb], cats);
+    if (has(DEFAULT_MAP, mb)) return DEFAULT_MAP[mb];
+    return (cats.find(c => c.name === mb) || {}).id || null;
+  }
+
+  function resolveMap(mb, userMap, cats = currentCats()) {
+    const c = resolveCat(mb, userMap, cats);
+    if (c === 'skip') return { k: 'x', g: null, s: mb };
+    if (c === null && !(userMap && has(userMap, mb))) return null;
+    return C.derive(c, cats);
+  }
+
+  function classify(row, userMap, cats = currentCats()) {
     const foreign = row.cur !== 'TWD';
-    const result = { k: 'x', g: null, s: '', a: foreign ? null : Math.round(Math.abs(row.amt)), rv: 0 };
+    const result = { c: null, k: 'x', g: null, s: '', a: foreign ? null : Math.round(Math.abs(row.amt)), rv: 0 };
+    const custom = userMap && has(userMap, row.mb);
+    let c = resolveCat(row.mb, userMap, cats);
+    if (c === 'skip') return 'skip';
     // 已排除的外幣也保留原幣金額，之後改判時才不會誤當成台幣。
     if (foreign) { result.cur = row.cur; result.fa = Math.abs(row.amt); }
     if (row.excl) return Object.assign(result, { s: '已排除' });
     if (foreign) return Object.assign(result, { s: '外幣', rv: 1 });
-    const target = resolveMap(row.mb, userMap);
-    if (target && target.k === 'x') return Object.assign(result, { s: row.mb });
-    if (target) {
-      if (target.k === 'exp' && row.amt < 0) return Object.assign(result, { k: 'exp', g: target.g, s: target.s });
-      if (target.k === 'inc' && row.amt > 0) return Object.assign(result, { k: 'inc', s: target.s });
+    if (!custom && row.mb === '其他' && row.amt > 0 && /退/.test(row.n || '')) c = 'excl.退款';
+    // 舊畫面的「不計入」尚未指定排除子分類，仍保留排除語意。
+    if (custom && userMap[row.mb] && userMap[row.mb].k === 'x' && c === null) {
+      return Object.assign(result, { s: row.mb });
+    }
+    const target = C.derive(c, cats);
+    if (c && cats.some(cat => cat.id === c)) {
+      if (target.k === 'x' || (target.k === 'exp' && row.amt < 0) || (target.k === 'inc' && row.amt > 0)) {
+        return Object.assign(result, { c }, target);
+      }
       return Object.assign(result, { s: '方向不符', rv: 1 });
     }
-    if (row.amt < 0) return Object.assign(result, { k: 'exp', s: UNCAT, rv: 1 });
-    if (row.amt > 0) return Object.assign(result, { k: 'inc', s: '其他', rv: 1 });
-    // 零元沒有流入或流出方向；保留待確認，不默默捨棄或算成收入。
-    return Object.assign(result, { s: '方向不符', rv: 1 });
+    // 零元沒有流入或流出方向；保留待確認，不默默捨棄。
+    if (row.amt === 0) return Object.assign(result, { s: '方向不符', rv: 1 });
+    return Object.assign(result, C.derive(null, cats), { rv: 1 });
   }
 
   // 64 位元 FNV-1a（UTF-16 位元組）：同步產生穩定的去重值，不儲存組合原字串。
@@ -191,18 +200,20 @@ App.Ledger = (function () {
     return h.toString(16).padStart(16, '0');
   }
 
-  function buildRecords(rows, userMap) {
+  function buildRecords(rows, userMap, cats = currentCats()) {
     const counts = new Map();
     return rows.map(row => {
       // 使用原始帶符號金額；分類或顯示清理改變時，不該讓同筆明細變成新紀錄。
       const key = JSON.stringify([row.ac, row.d, row.amt, row.n]);
       const occurrence = (counts.get(key) || 0) + 1;
       counts.set(key, occurrence);
-      return Object.assign({}, classify(row, userMap), {
+      const classified = classify(row, userMap, cats);
+      if (classified === 'skip') return null;
+      return Object.assign({}, classified, {
         id: App.Store.uuid(), d: row.d, n: row.n, ac: row.ac, mb: row.mb,
         src: 'mb', by: 'map', sg: Math.sign(row.amt), h: hash(key + '|' + occurrence),
       });
-    });
+    }).filter(Boolean);
   }
 
   function cleanDesc(n) {
@@ -210,13 +221,40 @@ App.Ledger = (function () {
     return String(n || '').replace(/\s+-\s+(?:卡號(?:尾碼|末四碼)\s*[:：]?\s*\d{4}|[*＊xX•●]{2,}\d{4}|\d{4,})\s*$/, '').trim();
   }
 
+  // 本機預覽 dives-sync 的記帳（暫時）：只放在記憶體，不寫 localStorage、不標記同步，真正的記帳資料不受影響。
+  let preview = null;
+  // dives-sync 只標提示（hint），不分類；照提示對到既有的 Moneybook 分類名，其餘留未分類待確認。
+  const SYNC_HINT_MB = { cardpay: '繳信用卡費', transfer: '帳戶互轉', refund: '信用卡刷退', loan: '貸款', fee: '費用/手續費' };
+
+  function syncPreviewState(data) {
+    const items = (data && data.items) || [], state = emptyState();
+    const tx = items.map(it => {
+      const mb = SYNC_HINT_MB[it.hint] || '';
+      const row = { d: it.date, amt: it.amt, cur: it.cur || 'TWD', mb, n: it.desc || '' };
+      const rec = Object.assign({}, classify(row, {}, state.cats), {
+        id: 'sync-' + it.id, d: it.date, n: it.desc || '', ac: it.acct, mb: mb || it.hint || '',
+        src: 'sync', by: 'map', sg: Math.sign(it.amt), h: hash('sync|' + it.id),
+      });
+      if (it.hint === 'transfer') rec.rv = 1;   // 轉帳可能是房租等實際支出，要人看過
+      return rec;
+    });
+    const dates = tx.map(t => t.d).sort();
+    const imports = dates.length ? [{ at: Date.now(), file: 'dives-sync（本機預覽）', from: dates[0], to: dates[dates.length - 1], added: tx.length, skipped: 0 }] : [];
+    return { ...state, tx, imports };
+  }
+
+  function usePreview(data) { preview = data ? syncPreviewState(data) : null; return preview; }
+  function isPreview() { return !!preview; }
+
   function getState() {
+    if (preview) return preview;
     const state = App.Store.getLedger(), next = migrateState(state);
     if (next !== state) App.Store.setLedger(next);   // 寫入失敗仍可讀新分類，下次載入再試
-    return next || { v: 2, tx: [], map: {}, imports: [] };
+    return next || emptyState();
   }
 
   function save(state) {
+    if (preview) { preview = state; return true; }   // 預覽中的修改只留在記憶體
     const ok = App.Store.setLedger(state);
     if (ok) App.Sync && App.Sync.markDirty('ledger');
     return ok;
@@ -239,7 +277,7 @@ App.Ledger = (function () {
       const batch = { hashes: [], skipped: 0 };
       batches.push(batch);
       // 相同列的序號以各檔為單位；跨檔則共用 seen，重疊區間才不會多匯一次。
-      for (const r of buildRecords(parsed.rows, state.map)) {
+      for (const r of buildRecords(parsed.rows, state.map, state.cats)) {
         if (seen.has(r.h)) { preview.skipped++; batch.skipped++; continue; }
         seen.add(r.h);
         batch.hashes.push(r.h);
@@ -249,14 +287,17 @@ App.Ledger = (function () {
         preview.rv += r.rv;
         // 分類那一列要呈現「對應表把這個分類分到哪」，不能取第一筆碰巧的結果：
         // 被 Moneybook 排除、外幣、方向不符的列不照對應表走，另外計數，不算進該分類的筆數與金額。
-        const off = r.k === 'x' && (r.s === '已排除' ? 'flagged' : r.s === '外幣' ? 'foreign' : r.s === '方向不符' ? 'mismatch' : null);
+        const off = r.c === null && r.k === 'x' && (r.s === '已排除' ? 'flagged' : r.s === '外幣' ? 'foreign' : r.s === '方向不符' ? 'mismatch' : null);
         if (off) { preview.excl[off]++; continue; }
-        if (!cats.has(r.mb)) {
-          const t = resolveMap(r.mb, state.map);
-          cats.set(r.mb, t ? { mb: r.mb, k: t.k, g: t.g || null, s: t.s || r.mb, n: 0, total: 0, mapped: true }
+        // 「其他」可能同時有收入和退款，依實際結果分列，不能全顯示為收入。
+        const conditional = r.mb === '其他' && !has(state.map, r.mb);
+        const key = conditional ? JSON.stringify([r.mb, r.c]) : r.mb;
+        if (!cats.has(key)) {
+          const t = conditional ? r : resolveMap(r.mb, state.map, state.cats);
+          cats.set(key, t ? { mb: r.mb, k: t.k, g: t.g || null, s: t.s || r.mb, n: 0, total: 0, mapped: true }
             : { mb: r.mb, k: r.k, g: r.g, s: r.s, n: 0, total: 0, mapped: false });
         }
-        const cat = cats.get(r.mb);
+        const cat = cats.get(key);
         cat.n++;
         cat.total += r.a || 0;
       }
@@ -277,7 +318,13 @@ App.Ledger = (function () {
       if (seen.has(r.h)) continue;
       seen.add(r.h);
       added.add(r.h);
-      state.tx.push(r);
+      const record = { ...r };
+      // 預覽開著時分類也可能改名、移動或刪除；提交前以目前的分類為準。
+      if (record.c !== null) {
+        if (!state.cats.some(cat => cat.id === record.c)) { record.c = null; record.rv = 1; }
+        Object.assign(record, C.derive(record.c, state.cats));
+      }
+      state.tx.push(record);
     }
     preview.files.forEach((file, i) => {
       const batch = batches[i], count = batch.hashes.filter(h => added.has(h)).length;
@@ -289,27 +336,30 @@ App.Ledger = (function () {
   function setMapping(mb, target) {
     const state = getState(), oldMap = { ...state.map };
     if (target === null) delete state.map[mb];
-    else state.map = { ...state.map, [mb]: { ...target } };
+    else state.map = { ...state.map, [mb]: inputCat(target, state) };
     let changed = 0;
     for (const r of state.tx) {
       if (r.mb !== mb || r.by !== 'map') continue;
       const cur = r.cur === undefined ? 'TWD' : r.cur, amount = cur === 'TWD' ? r.a : r.fa;
       // 四捨五入成 0 元仍保有原方向；此處只取分類結果，金額不跟著改寫。
-      const row = { mb: r.mb, amt: r.sg * (amount || 1), cur, excl: r.k === 'x' && r.s === '已排除' };
+      const row = { mb: r.mb, amt: r.sg * (amount || 1), cur, n: r.n, excl: r.k === 'x' && r.c === null && r.s === '已排除' };
       // 「可能重複」旗標不是分類造成的（舊對應下沒有待確認）→ 重新分類後要保留
-      const dup = r.rv === 1 && classify(row, oldMap).rv === 0;
-      const c = classify(row, state.map);
-      Object.assign(r, { k: c.k, g: c.g, s: c.s, rv: dup ? 1 : c.rv });
+      const dup = r.rv === 1 && classify(row, oldMap, state.cats).rv === 0;
+      const c = classify(row, state.map, state.cats);
+      if (c === 'skip') continue;
+      Object.assign(r, { c: c.c, k: c.k, g: c.g, s: c.s, rv: dup ? 1 : c.rv });
       changed++;
     }
     return save(state) ? { ok: true, changed } : { ok: false, changed: 0 };
   }
 
-  function addManual({ d, a, k, g, s, n, ac, memo }) {
+  function addManual({ d, a, c, k, g, s, n, ac, memo }) {
     a = Math.round(a);
     if (!Number.isFinite(a) || a <= 0) return null;
     const state = getState();
-    const record = { id: App.Store.uuid(), d, a, k, g: k === 'exp' ? g || null : null, s, n: n || '', ac: ac || '', src: 'manual', by: 'user', rv: 0 };
+    c = c === undefined ? inputCat({ k, g, s }, state) : c;
+    if (!state.cats.some(cat => cat.id === c)) c = null;
+    const record = { id: App.Store.uuid(), d, a, c, ...C.derive(c, state.cats), n: n || '', ac: ac || '', src: 'manual', by: 'user', rv: c === null ? 1 : 0 };
     if (memo !== undefined) record.memo = memo;
     state.tx.push(record);
     return save(state) ? record : null;
@@ -318,10 +368,16 @@ App.Ledger = (function () {
   function updateRecord(id, patch) {
     const state = getState(), record = state.tx.find(r => r.id === id);
     if (!record) return null;
-    const next = { ...record };
+    const next = { ...record }, nextCats = { cats: [...state.cats] };
     // 編輯只改可編輯欄位；原始來源、方向與雜湊必須保留，重匯才不會新增第二筆。
     for (const key of ['d', 'a', 'k', 'g', 's', 'n', 'ac', 'memo', 'rv']) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+    }
+    const reclassify = ['c', 'k', 'g', 's'].some(key => has(patch, key));
+    if (reclassify) {
+      next.c = has(patch, 'c') ? patch.c : inputCat({ k: next.k, g: next.g, s: next.s }, nextCats);
+      if (!nextCats.cats.some(cat => cat.id === next.c)) next.c = null;
+      Object.assign(next, C.derive(next.c, nextCats.cats));
     }
     const foreign = record.cur !== undefined && record.cur !== 'TWD';
     if (foreign && (next.k === 'exp' || next.k === 'inc') && (!Number.isInteger(next.a) || next.a <= 0)) return null;
@@ -331,11 +387,12 @@ App.Ledger = (function () {
       next.a = Math.round(next.a);
       if (next.a <= 0) return null;
     }
-    if (['k', 'g', 's'].some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
+    if (reclassify) {
       next.by = 'user';
-      next.rv = 0;
+      next.rv = next.c === null ? 1 : 0;
       if (next.k !== 'exp') next.g = null;
     }
+    state.cats = nextCats.cats;
     Object.assign(record, next);
     return save(state) ? record : null;
   }
@@ -345,22 +402,22 @@ App.Ledger = (function () {
     if (index < 0) return false;
     const record = state.tx[index];
     // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來
-    if (record.src === 'mb') Object.assign(record, { k: 'x', g: null, s: '已刪除', by: 'user', rv: 0 });
+    if (record.src === 'mb') Object.assign(record, { c: null, k: 'x', g: null, s: '已刪除', by: 'user', rv: 0 });
     else state.tx.splice(index, 1);
     return save(state);
   }
 
-  function clearAll() { return save({ v: 2, tx: [], map: {}, imports: [] }); }
+  function clearAll() { return save(emptyState()); }
   function pending() { return getState().tx.filter(r => r.rv === 1); }
 
   function demoState(year) {
-    const state = { v: 2, tx: [], map: {}, imports: [] };
+    const state = emptyState();
     let seed = year >>> 0;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const add = (ym, day, mb, n, base, spread, sg) => {
       const id = 'demo-' + year + '-' + (state.tx.length + 1), a = base + Math.floor(random() * spread);
       const row = { d: ym + '-' + String(day).padStart(2, '0'), amt: sg * a, cur: 'TWD', mb };
-      state.tx.push(Object.assign({}, classify(row, {}), { id, d: row.d, n, ac: '示範帳戶', mb, src: 'mb', by: 'map', sg, h: hash(id) }));
+      state.tx.push(Object.assign({}, classify(row, {}, state.cats), { id, d: row.d, n, ac: '示範帳戶', mb, src: 'mb', by: 'map', sg, h: hash(id) }));
     };
     // 名稱全是虛構；固定種子、識別碼與時間，讓截圖及測試可以重現同一份全年資料。
     for (let month = 1; month <= 12; month++) {
@@ -539,7 +596,14 @@ App.Ledger = (function () {
     };
   }
 
-  return { GROUPS, INCOME_TYPES, UNCAT, DEFAULT_MAP, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
-    migrateState, getState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
+  return {
+    get GROUPS() {
+      const cats = currentCats();
+      return C.BIG.filter(b => ['need', 'want', 'debt'].includes(b.id)).map(b => ({ ...b, subs: names(b.id, cats) }));
+    },
+    get INCOME_TYPES() { return names('inc'); },
+    get EXCL() { return names('excl'); },
+    UNCAT, DEFAULT_MAP, hash, catByName, save, summarize, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
+    migrateState, getState, usePreview, isPreview, syncPreviewState, previewImport, commitImport, setMapping, addManual, updateRecord, deleteRecord, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

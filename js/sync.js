@@ -72,11 +72,12 @@ App.Sync = (function () {
     catch (e) { return false; }
   }
 
-  // 記帳格式錯誤不能當成「雲端沒有檔案」；舊分類先遷移，未變動的 v2 保留原始 JSON 字串。
+  // 記帳格式錯誤不能當成「雲端沒有檔案」；舊分類先遷移，未變動的 v3 保留原始 JSON 字串。
   function parseLedgerData(data) {
     if (typeof data !== 'string') throw new Error('Invalid ledger data');
     const state = JSON.parse(data);
-    if (state != null && (![1, 2].includes(state.v) || !Array.isArray(state.tx))) throw new Error('Invalid ledger state');
+    if (state != null && (![1, 2, 3].includes(state.v) || !Array.isArray(state.tx))) throw new Error('Invalid ledger state');
+    if (state && state.v === 3 && !Array.isArray(state.cats)) throw new Error('Invalid ledger categories');
     return state;
   }
   function migrateLedgerData(data) {

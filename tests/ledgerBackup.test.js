@@ -54,8 +54,8 @@ test('還原記帳：日期、種類、金額不合法的列被丟掉，只留�
   assert.deepEqual(L.getState().tx.map(t => t.id), ['ok1']);
 });
 
-test('舊備份還原到 v2：混合新舊分類、手動改判與自訂 map 都遷移，金額保留', () => {
-  fill(); assert.equal(L.getState().v, 2);
+test('舊備份還原到 v3：混合新舊分類、手動改判與自訂 map 都遷移，金額保留', () => {
+  fill(); assert.equal(L.getState().v, 3);
   const text = [
     '# LEDGER', 'id,d,a,k,g,s,n,ac,mb,src,h,by,rv,sg,cur,fa,memo',
     'old,2026-11-05,100,exp,special,特殊醫療,手動改判,現金,飲食,mb,hash,user,1,-1,,,備註',
@@ -67,13 +67,13 @@ test('舊備份還原到 v2：混合新舊分類、手動改判與自訂 map 都
   ].join('\n');
   assert.equal(Csv.importCsv(text).ledgerCount, 5);
   const state = JSON.parse(localStorage.getItem('dives_ledger'));
-  assert.equal(state.v, 2);
+  assert.equal(state.v, 3);
   assert.deepEqual(state.tx.map(r => [r.k, r.g, r.s, r.a]), [
-    ['exp', 'need', '醫療保健', 100], ['exp', 'debt', '貸款', 200], ['exp', null, '未分類', 300],
+    ['exp', 'need', '健康', 100], ['exp', 'debt', '貸款', 200], ['exp', null, '未分類', 300],
     ['inc', null, '薪資', 1000], ['x', null, '貸款繳納', 400],
   ]);
   assert.deepEqual([state.tx[0].by, state.tx[0].h, state.tx[0].rv, state.tx[0].memo], ['user', 'hash', 1, '備註']);
-  assert.deepEqual(state.map, { 自訂: { k: 'exp', g: 'need', s: '水電通訊' }, 轉帳: { k: 'x' } });
+  assert.deepEqual(state.map, { 自訂: 'need.生活', 轉帳: 'excl.已排除' });
   const backup = Csv.exportCsv(); resetStore(); Csv.importCsv(backup);
   assert.deepEqual(L.getState(), state);
 });

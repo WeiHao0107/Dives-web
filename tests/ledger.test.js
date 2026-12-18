@@ -9,7 +9,7 @@ const HEAD = '金融機構/手動新增,身分證字號,機構名稱,帳戶名�
 const line = o => ['A銀', 'A123***789', 'A銀', o.acct || '信用卡', o.mb, o.n || '測試', o.cur || 'TWD', o.amt, o.d || '2026/11/05', o.d || '2026/11/05', '', '', '', o.excl ? '是' : '否'].join(',');
 const csv = (...rows) => '﻿' + [HEAD, ...rows.map(line)].join('\r\n');
 const one = (o, map) => L.classify(L.parseMoneybook(csv(o), 'x.csv').rows[0], map || {});
-const C = (mb, amt) => { const c = one({ mb, amt }); return [c.k, c.g, c.s, c.rv]; };
+const C = (mb, amt) => { const c = one({ mb, amt }); return c === 'skip' ? c : [c.k, c.g, c.s, c.rv]; };
 
 test('parseMoneybook：BOM、日期、金額、帳戶；身分證不外流', () => {
   const r = L.parseMoneybook(csv({ mb: '交通', n: '加油站', amt: '-88.00', d: '2025/12/31' }), 'Moneybook_明細_20260105_1.csv');
@@ -34,21 +34,21 @@ test('parseMoneybook：壞列不進 rows、計入 bad', () => {
 test('classify：依分類對應（附錄 A）', () => {
   assert.deepEqual(C('貸款', '-24000'), ['exp', 'debt', '貸款', 0]);
   assert.deepEqual(C('住家', '-15000'), ['exp', 'need', '居住', 0]);
-  assert.deepEqual(C('稅金', '-66948'), ['exp', 'need', '稅金與規費', 0]);
-  assert.deepEqual(C('生活用品', '-900'), ['exp', 'need', '家用與個人', 0]);
+  assert.deepEqual(C('稅金', '-66948'), ['exp', 'need', '稅金', 0]);
+  assert.deepEqual(C('生活用品', '-900'), ['exp', 'need', '生活', 0]);
   assert.deepEqual(C('電子票證加值', '-500'), ['exp', 'need', '交通', 0]);
-  assert.deepEqual(C('費用/手續費', '-15'), ['exp', 'need', '稅金與規費', 0]);
-  assert.deepEqual(C('健康', '-1200'), ['exp', 'need', '醫療保健', 0]);
+  assert.deepEqual(C('費用/手續費', '-15'), ['exp', 'need', '其他', 0]);
+  assert.deepEqual(C('健康', '-1200'), ['exp', 'need', '健康', 0]);
   assert.deepEqual(C('訂閱', '-390'), ['exp', 'want', '訂閱', 0]);
   assert.deepEqual(C('休閒娛樂', '-740'), ['exp', 'want', '娛樂', 0]);
   assert.deepEqual(C('運動', '-5000'), ['exp', 'want', '運動', 0]);
   assert.deepEqual(C('購物', '-40900'), ['exp', 'want', '購物', 0]);
   assert.deepEqual(C('贈禮', '-30000'), ['exp', 'want', '贈禮', 0]);
   assert.deepEqual(C('薪資', '78000'), ['inc', null, '薪資', 0]);
-  assert.deepEqual(C('利息所得', '705'), ['inc', null, '利息', 0]);
-  assert.deepEqual(C('繳信用卡費', '-16713'), ['x', null, '繳信用卡費', 0]);
-  assert.deepEqual(C('貸款繳納', '12000'), ['x', null, '貸款繳納', 0]);
-  assert.deepEqual(C('尚未分類', '500'), ['x', null, '尚未分類', 0]);
+  assert.deepEqual(C('利息所得', '705'), ['inc', null, '股息利息', 0]);
+  assert.deepEqual(C('繳信用卡費', '-16713'), ['x', null, '繳卡費', 0]);
+  assert.deepEqual(C('貸款繳納', '12000'), 'skip');
+  assert.deepEqual(C('尚未分類', '500'), ['exp', null, '未分類', 1]);
 });
 test('classify：不看說明、不看金額', () => {
   assert.equal(one({ mb: '旅遊', n: '白馬雪具', amt: '-11877' }).s, '旅遊');
@@ -63,11 +63,11 @@ test('classify：排除旗標優先、外幣、方向不符、沒對應的分類
   const wrong = one({ mb: '飲食', amt: '100' });
   assert.deepEqual([wrong.k, wrong.s, wrong.rv], ['x', '方向不符', 1]);
   assert.deepEqual(C('寵物', '-500'), ['exp', null, '未分類', 1]);
-  assert.deepEqual(C('寵物', '500'), ['inc', null, '其他', 1]);
+  assert.deepEqual(C('寵物', '500'), ['exp', null, '未分類', 1]);
 });
 test('resolveMap：使用者 > 內建 > 同名細項', () => {
-  assert.deepEqual(L.resolveMap('健康', { 健康: { k: 'exp', g: 'need', s: '醫療保健' } }), { k: 'exp', g: 'need', s: '醫療保健' });
-  assert.deepEqual(L.resolveMap('3C 與家電', {}), { k: 'exp', g: 'want', s: '3C 與家電' });
+  assert.deepEqual(L.resolveMap('健康', { 健康: { k: 'exp', g: 'want', s: '運動' } }), { k: 'exp', g: 'want', s: '運動' });
+  assert.deepEqual(L.resolveMap('美食', {}), { k: 'exp', g: 'want', s: '美食' });
   assert.equal(L.resolveMap('寵物', {}), null);
   assert.equal(one({ mb: '健康', amt: '-1' }, { 健康: { k: 'x' } }).k, 'x');
 });
@@ -100,15 +100,15 @@ test('parseMoneybook：驗證曆日與十進位金額，壞檔名日期用消費
   assert.deepEqual(L.parseMoneybook(HEAD + '\r\n', 'x.csv'), { rows: [], from: null, to: null, bad: 0 });
 });
 test('classify：支出與收入四捨五入；原幣金額保留小數與排除原因', () => {
-  assert.deepEqual(one({ mb: '飲食', amt: '-12.5' }), { k: 'exp', g: 'need', s: '飲食', a: 13, rv: 0 });
-  assert.deepEqual(one({ mb: '獎金', amt: '12.5' }), { k: 'inc', g: null, s: '獎金', a: 13, rv: 0 });
-  assert.deepEqual(one({ mb: '薪資', amt: '-100' }), { k: 'x', g: null, s: '方向不符', a: 100, rv: 1 });
-  assert.deepEqual(one({ mb: '薪資', amt: '0' }), { k: 'x', g: null, s: '方向不符', a: 0, rv: 1 });
-  assert.deepEqual(one({ mb: '寵物', amt: '0' }), { k: 'x', g: null, s: '方向不符', a: 0, rv: 1 });
-  assert.deepEqual(one({ mb: '購物', amt: '-12.5', cur: 'USD', excl: true }), { k: 'x', g: null, s: '已排除', a: null, rv: 0, cur: 'USD', fa: 12.5 });
+  assert.deepEqual(one({ mb: '飲食', amt: '-12.5' }), { c: 'need.飲食', k: 'exp', g: 'need', s: '飲食', a: 13, rv: 0 });
+  assert.deepEqual(one({ mb: '獎金', amt: '12.5' }), { c: 'inc.獎金', k: 'inc', g: null, s: '獎金', a: 13, rv: 0 });
+  assert.deepEqual(one({ mb: '薪資', amt: '-100' }), { c: null, k: 'x', g: null, s: '方向不符', a: 100, rv: 1 });
+  assert.deepEqual(one({ mb: '薪資', amt: '0' }), { c: null, k: 'x', g: null, s: '方向不符', a: 0, rv: 1 });
+  assert.deepEqual(one({ mb: '寵物', amt: '0' }), { c: null, k: 'x', g: null, s: '方向不符', a: 0, rv: 1 });
+  assert.deepEqual(one({ mb: '購物', amt: '-12.5', cur: 'USD', excl: true }), { c: null, k: 'x', g: null, s: '已排除', a: null, rv: 0, cur: 'USD', fa: 12.5 });
 });
 test('resolveMap：收入同名類型、特殊屬性名稱與繼承屬性', () => {
-  assert.deepEqual(L.resolveMap('利息', {}), { k: 'inc', s: '利息' });
+  assert.deepEqual(L.resolveMap('股息利息', {}), { k: 'inc', g: null, s: '股息利息' });
   for (const mb of ['constructor', 'toString', '__proto__']) assert.equal(L.resolveMap(mb, {}), null);
   assert.deepEqual(L.resolveMap('飲食', Object.create({ 飲食: { k: 'x' } })), { k: 'exp', g: 'need', s: '飲食' });
 });

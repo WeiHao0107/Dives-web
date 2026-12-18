@@ -44,7 +44,7 @@ function yearlyState() {
     { id: 'inc25', d: '2025-05-05', a: 200000, k: 'inc', s: '薪資', n: '去年度薪資' },
     { id: 'exp26', d: '2026-05-05', a: 30000, k: 'exp', g: 'need', s: '飲食', n: '今年飲食' },
     { id: 'inc26', d: '2026-05-05', a: 300000, k: 'inc', s: '薪資', n: '今年薪資' },
-    { id: 'openExp', d: '2026-12-01', a: 900000, k: 'exp', g: 'need', s: '醫療保健', n: '未完月支出' },
+    { id: 'openExp', d: '2026-12-01', a: 900000, k: 'exp', g: 'need', s: '健康', n: '未完月支出' },
     { id: 'openInc', d: '2026-12-01', a: 800000, k: 'inc', s: '獎金', n: '未完月收入' },
   ] };
 }
@@ -137,7 +137,7 @@ test('年度總覽：支出圓餅三列連到大類內頁，每月支出可複�
   const pie = cardOf(root.innerHTML, 'lg-pie');
   assert.equal((pie.match(/<circle/g) || []).length, 1);
   assert.deepEqual([...pie.matchAll(/data-act="grp" data-g="(\w+)"/g)].map(x => x[1]), ['need', 'want', 'debt']);
-  assert.match(pie, /<b>必要支出<\/b><small>100%<\/small><span class="pv">3\.0萬<\/span>/);
+  assert.match(pie, /<b>必要<\/b><small>100%<\/small><span class="pv">3\.0萬<\/span>/);
   assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="(\w+)"/g)].map(x => x[1]), ['need', 'want', 'debt']);
   assert.equal((root.innerHTML.match(/class="chip active" data-act="mcat"/g) || []).length, 3);
   assert.equal(mtotal(root.innerHTML), '3.0萬');
@@ -193,13 +193,13 @@ function recordSheet(app) {
   return { get body() { return body; }, get cat() { return cat; }, get fields() { return fields; } };
 }
 
-test('新增／編輯面板：三大類與合併細項依指定順序，能選擇並存下負債還款', t => {
+test('新增／編輯面板：三大類與合併細項依指定順序，能選擇並存下債務', t => {
   const { app } = ledgerView(t, yearlyState()), sheet = recordSheet(app);
   app.ViewsLedger.openRecordForm(null);
   assert.deepEqual(sheet.cat.actions.g.map(x => x.dataset.g), ['need', 'want', 'debt']);
   const subs = [
-    ['居住', '水電通訊', '飲食', '交通', '家用與個人', '醫療保健', '保險', '稅金與規費', '現金消費'],
-    ['美食', '旅遊', '購物', '3C 與家電', '運動', '訂閱', '娛樂', '學習與興趣', '贈禮'], ['貸款'],
+    ['居住', '生活', '飲食', '交通', '健康', '保險', '稅金', '現金消費', '必要支出', '共用基金', '其他'],
+    ['美食', '旅遊', '購物', '運動', '訂閱', '娛樂', '學習', '贈禮'], ['貸款'],
   ];
   ['need', 'want', 'debt'].forEach((g, i) => {
     sheet.cat.actions.g.find(x => x.dataset.g === g).click();
@@ -210,9 +210,9 @@ test('新增／編輯面板：三大類與合併細項依指定順序，能選�
   sheet.fields['#rf-save'].click();
   const r = App.Ledger.getState().tx.at(-1);
   assert.deepEqual([r.k, r.g, r.s, r.a], ['exp', 'debt', '貸款', 123]);
-  app.ViewsLedger.openRecordForm({ ...r, g: 'need', s: '醫療保健' });
+  app.ViewsLedger.openRecordForm({ ...r, g: 'need', s: '健康' });
   assert.match(sheet.cat.innerHTML, /data-g="need" class="on"/);
-  assert.match(sheet.cat.innerHTML, /data-s="醫療保健" class="on"/);
+  assert.match(sheet.cat.innerHTML, /data-s="健康" class="on"/);
 });
 
 test('分類設定：舊版未知對應顯示未分類，已遷移對應與選擇器使用三大類', t => {
@@ -226,12 +226,12 @@ test('分類設定：舊版未知對應顯示未分類，已遷移對應與選�
   };
   root.isConnected = true; app.ViewsLedger.openMapping();
   assert.match(root.innerHTML, /data-pick="未知">未分類 ▾/);
-  assert.match(root.innerHTML, /data-pick="自訂">必要支出 › 醫療保健 ▾/);
+  assert.match(root.innerHTML, /data-pick="自訂">必要 › 健康 ▾/);
   app.UI.openSheet = (title, body) => { sheet = body; return { querySelectorAll: () => [], querySelector: () => null }; };
   pick.click();
-  assert.deepEqual([...sheet.matchAll(/class="fld-l"[^>]*>([^<]+)</g)].map(x => x[1]), ['必要支出', '非必要支出', '負債還款', '收入', '其他']);
-  assert.equal((sheet.match(/data-k="exp"/g) || []).length, 19);
-  assert.match(sheet, /data-g="need" data-s="醫療保健" class="on"/);
+  assert.deepEqual([...sheet.matchAll(/class="fld-l"[^>]*>([^<]+)</g)].map(x => x[1]), ['必要', '非必要', '債務', '收入', '其他']);
+  assert.equal((sheet.match(/data-k="exp"/g) || []).length, 20);
+  assert.match(sheet, /data-g="need" data-s="健康" class="on"/);
 });
 
 test('年度總覽：點每月支出的月份進明細並只列該月，月份鈕可恢復全年', t => {
@@ -269,19 +269,20 @@ test('記帳導覽：大類與細項內頁顯示精確金額，返回年度總�
   assert.match(root.innerHTML, /lg-pie/);
   assert.doesNotMatch(root.innerHTML, /id="ly-chart"/);
   click('grp', 'g', 'need'); click('sub', 's', '飲食');
-  assert.match(root.innerHTML, /data-act="back">‹ 必要支出<\/button>/);
+  assert.match(root.innerHTML, /data-act="back">‹ 必要<\/button>/);
   assert.match(root.innerHTML, /class="nw-num"><span class="pv">20,000<\/span>/);
   click('back');
-  assert.match(root.innerHTML, /class="tb-t">必要支出</);
+  assert.match(root.innerHTML, /class="tb-t">必要</);
   click('back');
   assert.match(root.innerHTML, /class="tb-t">2025 年</);
   assert.match(root.innerHTML, /lg-pie/);
 });
 
 test('大類／細項內頁：不列明細，改用按鈕帶條件跳到該年明細；占比在金額旁', t => {
-  const state = yearlyState();
-  state.tx.push({ id: 'loan25', d: '2025-06-01', a: 30000, k: 'exp', g: 'debt', s: '貸款', n: '貸款六月' },
-    { id: 'snack25', d: '2025-06-02', a: 500, k: 'exp', g: 'need', s: '零食', n: '零食六月' });
+  const state = App.Ledger.migrateState(yearlyState());
+  const snack = App.LedgerCats.add(state, 'need', '零食');
+  state.tx.push({ id: 'loan25', c: 'debt.貸款', d: '2025-06-01', a: 30000, k: 'exp', g: 'debt', s: '貸款', n: '貸款六月' },
+    { id: 'snack25', c: snack, d: '2025-06-02', a: 500, k: 'exp', g: 'need', s: '零食', n: '零食六月' });
   const { root, click } = ledgerView(t, state);
   click('year', 'year', '2025'); click('grp', 'g', 'need');
   assert.match(root.innerHTML, /class="lg-scope-hero"><span class="nw-num">.*?<\/span><\/span><span class="pill">占全年 \d+%<\/span>/);
@@ -504,11 +505,11 @@ test('yearPairs：allOn 三個年度皆實色並標六個金額，年份不加�
 test('stackedMonths：空月份只留標籤、金額模式畫月均線並附圖例、點擊回傳 ym', () => {
   const c = fakeContainer(); let picked = null;
   const months = [{ ym: '2026-01', label: '1', values: [100, 50] }, { ym: '2026-02', label: '2', values: null }];
-  App.Charts.stackedMonths(c, { months, colors: ['var(--g-debt)', 'var(--g-need)'], selected: '2026-01', mode: 'amt', avg: 120, onPick: ym => { picked = ym; }, legend: [{ label: '負債還款', color: 'var(--g-debt)' }] });
+  App.Charts.stackedMonths(c, { months, colors: ['var(--g-debt)', 'var(--g-need)'], selected: '2026-01', mode: 'amt', avg: 120, onPick: ym => { picked = ym; }, legend: [{ label: '債務', color: 'var(--g-debt)' }] });
   assert.match(c.innerHTML, /var\(--g-debt\)/);
   assert.match(c.innerHTML, /class="avg"/);
   assert.match(c.innerHTML, /月均/);
-  assert.match(c.innerHTML, /負債還款/);
+  assert.match(c.innerHTML, /債務/);
   assert.match(c.innerHTML, />2<\/text>/);
   clickOn(c, 'data-ym', '2026-02');
   assert.equal(picked, '2026-02');

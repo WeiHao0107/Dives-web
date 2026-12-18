@@ -152,7 +152,11 @@ App.Csv = (function () {
       const mapKeys = Object.keys(led.map || {});
       if (mapKeys.length) {
         lines.push('', '# LEDGER_MAP', 'mb,k,g,s');
-        for (const mb of mapKeys) lines.push(row([mb, led.map[mb].k, led.map[mb].g, led.map[mb].s]));
+        for (const mb of mapKeys) {
+          // v3 存 id；舊備份分段仍輸出分類欄位，還原時再走遷移。
+          const t = App.Ledger.resolveMap(mb, led.map, led.cats);
+          lines.push(row([mb, t.k, t.g, t.s]));
+        }
       }
       if (led.imports.length) {
         lines.push('', '# LEDGER_IMPORTS', 'at,file,from,to,added,skipped');

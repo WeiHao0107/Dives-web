@@ -42,7 +42,7 @@ test('雲端記帳較新、本機沒改 → 套用', async () => {
   assert.equal(r.ledgerChanged, true);
   assert.equal(L.getState().tx.length, 2);
 });
-for (const v of [1, 2]) test('同步：v' + v + ' 雲端混入舊分類，套用到 v2 後全數遷移', async () => {
+for (const v of [1, 2]) test('同步：v' + v + ' 雲端混入舊分類，套用到 v3 後全數遷移', async () => {
   await seed(); add('本機'); await Sy.pushNow();
   bumpRemote(st => {
     st.v = v;
@@ -52,19 +52,19 @@ for (const v of [1, 2]) test('同步：v' + v + ' 雲端混入舊分類，套用
   });
   assert.equal((await Sy.pull()).ledgerChanged, true);
   const state = JSON.parse(localStorage.getItem('dives_ledger'));
-  assert.equal(state.v, 2);
+  assert.equal(state.v, 3);
   assert.deepEqual(state.tx.map(r => [r.g, r.s, r.a]), [['need', '飲食', 180], ['debt', '貸款', 200], [null, '未分類', 300]]);
   assert.equal(state.tx[1].by, 'user');
-  assert.deepEqual(state.map, { 自訂: { k: 'exp', g: 'need', s: '醫療保健' } });
+  assert.deepEqual(state.map, { 自訂: 'need.健康' });
   assert.equal(L.monthSummary(state.tx, '2026-11').exp, 680);
 });
 
-test('同步：未開記帳頁的舊本機資料上傳為 v2，還原舊衝突副本也遷移', async () => {
+test('同步：未開記帳頁的舊本機資料上傳為 v3，還原舊衝突副本也遷移', async () => {
   await seed();
   const state = { v: 1, tx: [{ id: 'old', d: '2026-11-05', a: 100, k: 'exp', g: 'daily', s: '健康保健', by: 'user' }],
     map: { 自訂: { k: 'exp', g: 'fixed', s: '房租' } }, imports: [] };
   localStorage.setItem('dives_ledger', JSON.stringify(state)); Sy.markDirty('ledger'); await Sy.pushNow();
-  const expected = { ...state, v: 2, tx: [{ ...state.tx[0], g: 'need', s: '醫療保健' }], map: { 自訂: { k: 'exp', g: 'need', s: '居住' } } };
+  const expected = { ...state, v: 3, cats: App.LedgerCats.defaultCats(), rules: [], lists: [], own: [], done: {}, tx: [{ ...state.tx[0], c: 'need.健康', g: 'need', s: '健康' }], map: { 自訂: 'need.居住' } };
   assert.deepEqual(JSON.parse(doc().data), expected);
   localStorage.setItem('dives_sync_ledger_conflict', JSON.stringify({ savedAt: 123, data: JSON.stringify(state) }));
   assert.equal((await Sy.useConflictLocal('ledger')).ok, true);
@@ -90,7 +90,7 @@ test('兩邊都改記帳 → 採用雲端、本機另存、可改用本機', asy
 });
 
 // 以下補足文件建立、隔離失敗與既有收件匣的回歸情境。
-const ledgerData = n => JSON.stringify({ v: 2, tx: [{ id: 'l1', n }], map: {}, imports: [] });
+const ledgerData = n => JSON.stringify({ v: 3, cats: App.LedgerCats.defaultCats(), rules: [], lists: [], own: [], done: {}, tx: [{ id: 'l1', n, c: 'need.飲食', k: 'exp', g: 'need', s: '飲食', a: 100, d: '2026-01-02' }], map: {}, imports: [] });
 const remoteLedger = data => ({ content: JSON.stringify({ app: 'dives-ledger', version: 1, updatedAt: Date.now() + 1000, data }) });
 const portfolioTx = () => JSON.parse(JSON.parse(gist.files['dives-portfolio.json'].content).data.dives_transactions);
 require('node:test').after(() => { Sy.disable(); delete global.fetch; localStorage.clear(); });
@@ -98,7 +98,7 @@ require('node:test').after(() => { Sy.disable(); delete global.fetch; localStora
 test('記帳 dirty 與時間戳獨立；上傳保留原始 JSON 字串', async () => {
   await seed();
   const before = localStorage.getItem('dives_sync_local_ts');
-  const data = '{ "v": 2, "tx": [{ "id": "l1" }], "map": {}, "imports": [] }';
+  const data = JSON.stringify(JSON.parse(ledgerData('示範紀錄')), null, 2);
   localStorage.setItem('dives_ledger', data); Sy.markDirty('ledger');
   assert.equal(localStorage.getItem('dives_sync_dirty'), null);
   assert.equal(localStorage.getItem('dives_sync_local_ts'), before);
@@ -147,7 +147,7 @@ test('只有對應表、沒有記帳紀錄不視為 hasLocal；明確 dirty 仍�
 
 test('同次只 GET 一次 Gist，記帳與收件匣都從該回應套用', async () => {
   await seed();
-  const data = '{ "v": 2, "tx": [{ "id": "l1" }], "map": {}, "imports": [] }';
+  const data = JSON.stringify(JSON.parse(ledgerData('示範紀錄')), null, 2);
   gist.files['dives-ledger.json'] = remoteLedger(data);
   gist.files['dives-inbox.json'] = { content: JSON.stringify({ app: 'dives-inbox', version: 1, updatedAt: 123, items: [], balances: [] }) };
   const fetch = global.fetch, gets = [];
@@ -165,6 +165,8 @@ for (const [name, file] of [
   ['內層 JSON', remoteLedger('{bad')],
   ['data 不是字串', remoteLedger({ v: 2, tx: [] })],
   ['缺少紀錄陣列', remoteLedger('{"v":1}')],
+  ['v3 缺少分類陣列', remoteLedger('{"v":3,"tx":[],"map":{},"imports":[]}')],
+  ['v3 分類不是陣列', remoteLedger('{"v":3,"tx":[],"cats":null}')],
   ['錯誤文件種類', { content: JSON.stringify({ app: 'other', version: 1, updatedAt: 1, data: ledgerData('雲端') }) }],
 ]) {
   test('記帳格式錯誤只 warn、保留兩端記帳且投資照常上傳：' + name, async t => {
