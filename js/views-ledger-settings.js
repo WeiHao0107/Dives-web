@@ -109,6 +109,14 @@ App.ViewsLedgerSettings = (function () {
   }
 
   /* ---------- 規則 ---------- */
+  // 連動負債選單：值是負債名稱；舊規則存 lid 或名稱對不到時保留原設定
+  function loanOptions(loan) {
+    const libs = App.Store.getLiabilities(), cur = loan && App.Ledger.findLiability(loan, libs);
+    const sel = cur ? cur.name : '';
+    let h = `<option value=""${!loan ? ' selected' : ''}>不連動</option>` + libs.map(l => `<option value="${esc(l.name)}"${l.name === sel ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+    if (loan && !cur) h += `<option value="__keep__" selected>（找不到：${esc(loan.name || '已刪除的負債')}，保留原設定）</option>`;
+    return h;
+  }
   const HINTS = [['card', '刷卡'], ['transfer', '轉帳'], ['fee', '手續費'], ['cardpay', '繳卡費'], ['loan', '貸款'],
     ['refund', '退款'], ['interest', '利息'], ['salary', '薪資'], ['atm', 'ATM'], ['other', '其他']];
   const catName = (st, id) => { const c = st.cats.find(x => x.id === id); return c ? c.name : '未分類'; };
@@ -203,7 +211,7 @@ App.ViewsLedgerSettings = (function () {
       <div class="fld-l">改名</div><select class="input" id="rf-nm"><option value="">不改</option><option value="set"${nameMode === 'set' ? ' selected' : ''}>設定為</option><option value="prefix"${nameMode === 'prefix' ? ' selected' : ''}>加前綴</option></select>
       <input class="input" id="rf-nv" value="${esc(nameMode ? t.name[nameMode] : '')}" style="margin-top:6px">
       <div class="fld-l">拆分（選填；2～6 份，金額留空＝剩下的，只能有一份留空；設了拆分就不用上面的子分類）</div><div id="rf-sp"></div><button class="btn btn-ghost" id="rf-spadd" style="margin-top:6px">＋ 加一份</button>
-      ${t.loan ? '<div class="hint" style="margin-top:8px">貸款連動：階段 4 後半（目前唯讀，保留原設定）</div>' : '<div class="hint" style="margin-top:8px">貸款連動：階段 4 後半</div>'}`;
+      <div class="fld-l">連動負債（還款紀錄的本金自負債餘額扣除）</div><select class="input" id="rf-loan">${loanOptions(t.loan)}</select>`;
     const ov = UI.openSheet(rule ? '編輯規則' : '新增規則', body, '<button class="btn btn-ghost" id="rf-no">取消</button><button class="btn btn-primary" id="rf-ok">儲存</button>');
     ['data-ac', 'data-hint', 'data-list'].forEach(a => bindChips(ov, a));
     const sp = (t.split || []).map(p => ({ c: p.c || '', amt: p.amt === undefined ? '' : String(p.amt), name: p.name || '' }));
@@ -257,7 +265,9 @@ App.ViewsLedgerSettings = (function () {
         then.c = null;
         then.split = sp.map(r => ({ c: r.c, ...(r.amt.trim() !== '' ? { amt: Number(r.amt) } : {}), ...(r.name.trim() ? { name: r.name.trim() } : {}) }));
       }
-      if (t.loan) then.loan = t.loan;
+      const lv = val('#rf-loan');
+      if (lv === '__keep__') then.loan = t.loan;
+      else if (lv) then.loan = { name: lv };
       const next = { id: rule ? rule.id : App.Store.uuid(), on: rule ? rule.on !== false : true, name: val('#rf-name') || '未命名規則', when, then };
       UI.closeSheet();
       if (mutate(s => {
@@ -386,6 +396,7 @@ App.ViewsLedgerSettings = (function () {
         try {
           const r = App.LedgerMail.commit(plan);
           UI.toast(`已匯入：新增 ${r.added}、取代 ${r.replaced}、更新 ${r.updated}`, 'success');
+          if (r.loanWarn) setTimeout(() => UI.toast('連動的負債有啟用中的定期繳款，建議到「定期定額・定期繳款」停用，避免同一期扣兩次', 'error'), 2600);
         } catch (e) { UI.toast(e.message || '匯入失敗', 'error'); }
         onBack();
       });

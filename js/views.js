@@ -2489,6 +2489,7 @@ App.Views = (function () {
         </div>
       </label>
       <label class="fld">${isCash ? '餘額' : '負債金額'}<input class="input" id="mf-bal" type="number" inputmode="decimal" value="${a.balance != null ? Math.round(a.balance * 100) / 100 : ''}" placeholder="0"></label>
+      ${isCash ? '' : `<label class="fld">年利率 %（選填）<input class="input" id="mf-rate" type="number" inputmode="decimal" step="0.01" min="0" value="${a.rate != null ? a.rate : ''}" placeholder="例：2.5"><div class="set-hint">記帳連動貸款時，用來估算每期利息。</div></label>`}
       <label class="fld">快速增減
         <div class="adj-row">
           <input class="input" id="mf-adj" type="number" inputmode="decimal" placeholder="金額">
@@ -2527,8 +2528,21 @@ App.Views = (function () {
       // 名稱不可與其他同類帳戶重複（避免新增同名時看似覆蓋原本資金）
       const dup = list.find(x => (x.name || '').trim() === name && (!editing || x.id !== a.id));
       if (dup) return UI.toast('已有同名' + (isCash ? '現金帳戶' : '負債') + '「' + name + '」，請改用其他名稱或直接點該項目編輯', 'info');
-      if (editing) { const x = list.find(i => i.id === a.id); if (x) { x.name = name; x.currency = cur; x.balance = bal; } }
-      else list.push({ id: S.uuid(), name, currency: cur, balance: bal });
+      const rateRaw = isCash ? '' : ($('#mf-rate').value || '').trim(), rate = parseFloat(rateRaw);
+      if (rateRaw !== '' && (isNaN(rate) || rate < 0)) return UI.toast('年利率請填 0 以上的數字', 'info');
+      const today = U.isoDate(new Date());
+      if (editing) {
+        const x = list.find(i => i.id === a.id);
+        if (x) {
+          if (!isCash && x.balance !== bal) x.asOf = today;   // 手動改餘額＝新的基準日，之後的還款紀錄才會再扣
+          x.name = name; x.currency = cur; x.balance = bal;
+          if (!isCash) { if (rateRaw === '') delete x.rate; else x.rate = rate; }
+        }
+      } else {
+        const item = { id: S.uuid(), name, currency: cur, balance: bal };
+        if (!isCash) { item.asOf = today; if (rateRaw !== '') item.rate = rate; }
+        list.push(item);
+      }
       if (isCash) S.setCashAccounts(list); else S.setLiabilities(list);
       UI.closeSheet(); if (App.Sync) App.Sync.markDirty(); onDone && onDone();
     });

@@ -346,7 +346,8 @@ App.ViewsLedger = (function () {
     const sign = isX ? '' : isInc ? '+' : '-';
     const amtHtml = `<div class="tx-amt"${isInc ? ` style="color:${UI.pnlColor(1)}"` : ''}>${sign}<span class="pv">${amt}</span></div>`;
     const ac = String(t.ac || ''), i = ac.indexOf(' ');
-    const acHtml = ac ? `<div class="it-ac"><span class="ac-chip">${esc(i < 0 ? ac : ac.slice(0, i))}</span>${i < 0 ? '' : `<span class="ac-rest">${esc(ac.slice(i + 1))}</span>`}</div>` : '';
+    const intHtml = t.loan && t.loan.i > 0 ? `<span class="ac-rest">其中利息 <span class="pv">${fmt(t.loan.i)}</span></span>` : '';
+    const acHtml = ac || intHtml ? `<div class="it-ac">${ac ? `<span class="ac-chip">${esc(i < 0 ? ac : ac.slice(0, i))}</span>${i < 0 ? '' : `<span class="ac-rest">${esc(ac.slice(i + 1))}</span>`}` : ''}${intHtml}</div>` : '';
     return `<div class="tx-row it-row${isX ? ' x' : ''}" data-rid="${esc(t.id)}" style="--gc:${gc}"><div class="it-date"><small>${+t.d.slice(5, 7)}月</small><b>${+t.d.slice(8, 10)}</b></div><div class="tx-main"><div class="it-s">${esc(isX ? (t.s ? t.s + '（不計）' : '不計') : (t.s || '未分類'))}</div><div class="tx-sym">${esc(L.cleanDesc(t.n))}${t.parent ? '<span class="rv tag-split">拆</span>' : t.split ? '<span class="rv tag-split">已拆分</span>' : ''}${t.rv === 1 ? '<span class="rv">待確認</span>' : ''}</div>${acHtml}</div>${amtHtml}</div>`;
   }
 
@@ -466,7 +467,8 @@ App.ViewsLedger = (function () {
       <div class="fld-l">日期</div><input class="input" id="rf-d" type="date" value="${val(edit ? rec.d : U.isoDate())}">
       <div class="fld-l">說明</div><input class="input" id="rf-n" type="text" value="${val(edit ? L.cleanDesc(rec.n) : '')}">
       <div class="fld-l">帳戶</div><input class="input" id="rf-ac" type="text" list="rf-acl" value="${val(edit ? rec.ac : '')}"><datalist id="rf-acl">${accts.map(a => `<option value="${esc(a)}"></option>`).join('')}</datalist>
-      <div class="fld-l">備註（選填）</div><input class="input" id="rf-m" type="text" value="${val(edit ? rec.memo : '')}">`;
+      <div class="fld-l">備註（選填）</div><input class="input" id="rf-m" type="text" value="${val(edit ? rec.memo : '')}">
+      ${edit && !rec.parent && !rec.split && !foreign && rec.k === 'exp' ? loanFormHtml(rec) : ''}`;
     const isKid = edit && !!rec.parent, isParent = edit && !!rec.split;
     const canSplit = edit && !isKid && !isParent && !foreign && Number.isInteger(rec.a) && rec.a > 1 && (rec.k === 'exp' || rec.k === 'inc');
     const splitBtns = isKid || isParent ? '<button class="btn btn-ghost" id="rf-esplit">編輯拆分</button><button class="btn btn-ghost" id="rf-unsplit">取消拆分</button>'
@@ -474,6 +476,7 @@ App.ViewsLedger = (function () {
     const foot = `${edit && !isKid ? '<button class="btn btn-danger" id="rf-del">刪除</button>' : ''}${splitBtns}<button class="btn btn-ghost" id="rf-cancel">取消</button><button class="btn btn-primary" id="rf-save">儲存</button>`;
     const ov = UI.openSheet(edit ? '編輯紀錄' : '新增紀錄', body, foot);
     V().maskAmounts(ov);
+    const loanSt = bindLoan(ov, rec);
     const cat = ov.querySelector('#rf-cat');
     // 說明沒改就不覆寫：n 存的是原文（含卡號尾碼），顯示的是清理後的版本
     const origClean = edit ? L.cleanDesc(rec.n) : '';
@@ -525,7 +528,9 @@ App.ViewsLedger = (function () {
       const changed = f.k !== rec.k || (f.k === 'exp' && (g !== (rec.g || null) || s !== rec.s)) || (f.k === 'inc' && s !== rec.s) || (exc && s !== rec.s);
       if (changed) { if (exc) patch.c = exc.id; else { patch.k = f.k; patch.g = g; patch.s = s; } }
       if (!L.updateRecord(rec.id, patch)) return err('儲存失敗');
+      const warn = saveLoan(rec, loanSt, a);
       UI.closeSheet(); UI.toast('已儲存', 'success'); redraw();
+      if (warn) UI.toast('這筆負債有定期繳款，建議停用避免重複扣款', 'info');
     });
     const parentOf = () => isKid ? L.getState().tx.find(r => r.id === rec.parent) : rec;
     const sp = ov.querySelector('#rf-split');
@@ -547,6 +552,59 @@ App.ViewsLedger = (function () {
         UI.toast(imported ? '已改成不計入' : '已刪除', 'success'); redraw();
       }, '刪除');
     });
+  }
+
+  // 連到負債：選負債（或不連動）；連動後可改本金，利息＝金額 − 本金
+  function loanFormHtml(rec) {
+    const libs = App.Store.getLiabilities().filter(l => !l.currency || l.currency === 'TWD');
+    if (!libs.length && !rec.loan) return '';
+    const cur = rec.loan ? rec.loan.lid : '';
+    return `<div class="fld-l">連到負債</div><select class="input" id="rf-loan"><option value="">不連動</option>${libs.map(l => `<option value="${esc(l.id)}"${l.id === cur ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+      <div id="rf-loanbox"></div>`;
+  }
+  function bindLoan(ov, rec) {
+    const sel = ov.querySelector('#rf-loan');
+    const st = { lid: rec && rec.loan ? rec.loan.lid : '', p: rec && rec.loan ? rec.loan.p : null, touched: false };
+    if (!sel) return st;
+    const box = ov.querySelector('#rf-loanbox');
+    const draw = () => {
+      if (!st.lid) { box.innerHTML = ''; return; }
+      const liab = App.Store.getLiabilities().find(l => l.id === st.lid);
+      const a = rec.a, p = st.p === null ? L.loanSplit(rec, liab).p : Math.min(st.p, a);
+      const plans = L.activeLoanPlans(st.lid);
+      box.innerHTML = `<div class="fld-l">本金</div><input class="input" id="rf-lp" type="number" inputmode="numeric" min="0" max="${a}" step="1" value="${p}">
+        <div class="hint" id="rf-li" style="margin-top:4px">利息 ${fmt(a - p)}${liab && liab.rate ? '（年利率 ' + esc(liab.rate) + '%）' : ''}</div>
+        ${plans.length ? '<div class="rf-note" style="margin-top:6px">這筆負債有定期繳款，建議停用避免重複扣款。<button class="btn btn-ghost" id="rf-stopplan">停用計畫</button></div>' : ''}`;
+      const inp = box.querySelector('#rf-lp');
+      inp.addEventListener('input', () => {
+        const v = Math.min(a, Math.max(0, Math.round(Number(inp.value) || 0)));
+        st.p = v; st.touched = true;
+        box.querySelector('#rf-li').firstChild.textContent = '利息 ' + fmt(a - v);
+      });
+      const stop = box.querySelector('#rf-stopplan');
+      if (stop) stop.addEventListener('click', () => {
+        const all = App.Store.getRecurringPlans();
+        for (const pl of all) if (pl.kind === 'liability' && pl.liabilityId === st.lid) pl.enabled = false;
+        App.Store.setRecurringPlans(all);
+        if (App.Sync) App.Sync.markDirty();
+        UI.toast('已停用定期繳款計畫', 'success'); draw();
+      });
+    };
+    sel.addEventListener('change', () => { st.lid = sel.value; st.p = null; st.touched = false; draw(); });
+    draw();
+    return st;
+  }
+  // 儲存後把連動狀態套到紀錄；回傳 true＝連到有定期繳款的負債（要提醒）
+  function saveLoan(rec, st, newA) {
+    if (!st) return false;
+    const now = L.getState().tx.find(r => r.id === rec.id);
+    if (!now || now.parent || now.split) return false;
+    if (!st.lid) { if (now.loan) L.unlinkLoan(now.id); return false; }
+    const same = now.loan && now.loan.lid === st.lid;
+    if (same && !st.touched) return false;   // 沒改本金；金額／日期變動已由 updateRecord 重算
+    const out = L.linkLoan(now.id, st.lid, st.touched ? { p: st.p } : {});
+    if (!out) UI.toast('連動負債失敗', 'error');
+    return !!out && !same && L.activeLoanPlans(st.lid).length > 0;
   }
 
   // 拆分畫面：2～6 份，每份子分類、金額、名稱；合計等於原金額才能儲存

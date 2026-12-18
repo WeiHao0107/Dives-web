@@ -97,8 +97,14 @@ App.LedgerRules = (function () {
       const result = classify(fromRecord(rec), cfg);
       if (!result) continue;
       const kids = result.split && state.cats && App.Ledger.splitParts(state, rec, result.split);
-      if (kids) changes.push({ id: rec.id, from: rec.c, to: null, rule: result.rule, split: result.split });
-      else if (result.c !== rec.c) changes.push({ id: rec.id, from: rec.c, to: result.c, rule: result.rule });
+      if (kids) { changes.push({ id: rec.id, from: rec.c, to: null, rule: result.rule, split: result.split }); continue; }
+      const L = App.Ledger, liab = result.loan && rec.a > 0 && L.findLiability ? L.findLiability(result.loan) : null;
+      const needLoan = !!liab && (!rec.loan || rec.loan.lid !== liab.id);   // 對不到負債就只分類
+      if (result.c !== rec.c || needLoan) {
+        const ch = { id: rec.id, from: rec.c, to: result.c, rule: result.rule };
+        if (needLoan) ch.loan = result.loan;
+        changes.push(ch);
+      }
     }
     return { changes };
   }
@@ -118,12 +124,16 @@ App.LedgerRules = (function () {
         count++;
         continue;
       }
-      if (rec.c === change.to) continue;
-      if (change.to !== null && !state.cats.some(cat => cat.id === change.to)) continue;
-      Object.assign(rec, { c: change.to, ...C.derive(change.to, state.cats, rec.sg), by: 'rule', rule: change.rule });
-      // 既有待確認可能來自重複或外幣等原因，不能因改分類而清掉。
-      if (change.to === null) rec.rv = 1;
-      count++;
+      let touched = false;
+      if (rec.c !== change.to && (change.to === null || state.cats.some(cat => cat.id === change.to))) {
+        Object.assign(rec, { c: change.to, ...C.derive(change.to, state.cats, rec.sg), by: 'rule', rule: change.rule });
+        // 既有待確認可能來自重複或外幣等原因，不能因改分類而清掉。
+        if (change.to === null) rec.rv = 1;
+        touched = true;
+      }
+      // 連動負債：attachLoan 會先退回舊的 paid 再重算，重複套用不會多扣
+      if (change.loan && rec.c !== null && App.Ledger.attachLoan(rec, change.loan)) touched = true;
+      if (touched) count++;
     }
     return count;
   }

@@ -220,6 +220,7 @@ App.Sync = (function () {
             if (ledgerAdded > 0) {
               ledgerChanged = true;
               if (App.UI) App.UI.toast('記帳：新增 ' + ledgerAdded + ' 筆', 'success');
+              if (r.loanWarn && App.UI) setTimeout(() => App.UI.toast('連動的負債有啟用中的定期繳款，建議到「定期定額・定期繳款」停用，避免同一期扣兩次', 'error'), 2600);
             }
           } catch (e) { console.warn('ledger inbox failed', e); }
         }

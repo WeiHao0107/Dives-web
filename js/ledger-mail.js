@@ -42,7 +42,9 @@ App.LedgerMail = (function () {
       return { c: null, by: 'map', rv: 0, x: true };
     }
     if (usable) {
-      return { c: hit.c, by: 'rule', rule: hit.rule, name: hit.name, rv: 0 };
+      const dec = { c: hit.c, by: 'rule', rule: hit.rule, name: hit.name, rv: 0 };
+      if (hit.loan && !isForeign(it)) dec.loan = hit.loan;
+      return dec;
     }
     if (it.mb && !hit) {
       const row = { mb: it.mb, amt, cur: 'TWD', n: it.raw || it.desc, excl: !!it.excl };
@@ -79,7 +81,7 @@ App.LedgerMail = (function () {
   }
 
   function plan(state, items, opts = {}) {
-    const out = { add: [], kids: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, from: null, to: null, file: opts.file || FILENAME };
+    const out = { add: [], kids: [], loans: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, from: null, to: null, file: opts.file || FILENAME };
     const cfg = getCfg(state), done = state.done || {};
     const alias = { ...(state.acctAlias || {}) };
     const list = (Array.isArray(items) ? items : []).filter(it => {
@@ -88,6 +90,23 @@ App.LedgerMail = (function () {
       return false;
     });
     for (const it of list) if (it.mbac && it.acct) { alias[it.mbac] = it.acct; out.alias[it.mbac] = it.acct; }
+    // 麻布貸款帳戶的「本金」「利息」列：同一天相加＝還款金額時，當作連動的本金／利息來源（這些列本身不入帳）
+    const loanRows = new Map();
+    for (const it of list) {
+      if (it.mb !== '貸款繳納' || !Number.isFinite(it.amt)) continue;
+      const d = String(it.desc || '').trim();
+      const kind = d === '本金' ? 'p' : d.startsWith('利息') ? 'i' : null;
+      if (!kind) continue;
+      const row = loanRows.get(it.date) || { p: 0, i: 0, hasP: false, hasI: false };
+      row[kind] += Math.abs(it.amt);
+      row[kind === 'p' ? 'hasP' : 'hasI'] = true;
+      loanRows.set(it.date, row);
+    }
+    const loanOf = (rec, dec) => {
+      if (!dec.loan || rec.split || rec.a === null || rec.c === null) return;
+      const row = loanRows.get(rec.d);
+      out.loans.push({ id: rec.id, ref: dec.loan, source: row && row.hasP && row.hasI ? { p: row.p, i: row.i } : null });
+    };
     const byExt = new Map(), byHash = new Map();
     for (const r of state.tx) {
       if (r.ext) byExt.set(r.ext, r);
@@ -138,6 +157,7 @@ App.LedgerMail = (function () {
           if (rec.rv === 1) out.review++;
           out.replace.push({ oldId: old.id, rec });
           out.kids.push(...kidsOf(rec, dec, state));
+          if (old.by !== 'user') loanOf(rec, dec);
           continue;
         }
       } else {
@@ -152,6 +172,7 @@ App.LedgerMail = (function () {
       if (rec.rv === 1) out.review++;
       out.add.push(rec);
       out.kids.push(...kidsOf(rec, dec, state));
+      loanOf(rec, dec);
     }
     for (const r of [...out.add, ...out.replace.map(x => x.rec)]) {
       if (out.from === null || r.d < out.from) out.from = r.d;
@@ -165,19 +186,23 @@ App.LedgerMail = (function () {
     state.done = state.done || {};
     const exts = new Set(state.tx.map(r => r.ext).filter(Boolean));
     const seen = new Set(state.tx.filter(r => r.h).map(r => r.h));
-    let added = 0, updated = 0, replaced = 0;
-    const kids = p.kids || [], landed = new Set();
+    let added = 0, updated = 0, replaced = 0, loanWarn = false;
+    const kids = p.kids || [], landed = new Set(), loans = new Map((p.loans || []).map(x => [x.id, x]));
     for (const u of p.update) {
       const rec = state.tx.find(r => r.id === u.id);
       if (!rec) continue;
       Object.assign(rec, u.patch);
+      if (rec.loan && u.patch.d) { const old = rec.loan; if (!L().attachLoan(rec, { lid: old.lid }, { p: old.p })) L().refundLoan(rec); }
       if (rec.split && u.patch.d) for (const ch of state.tx) if (ch.parent === rec.id) ch.d = rec.d;
       updated++;
     }
     for (const x of p.replace) {
       const i = state.tx.findIndex(r => r.id === x.oldId);
       if (i < 0 || exts.has(x.rec.ext)) continue;
+      const prev = state.tx[i].loan ? { ...state.tx[i].loan } : null;
+      L().refundLoan(state.tx[i]);   // 被取代的舊紀錄先把扣過的本金加回
       state.tx.splice(i, 1, x.rec);
+      if (prev && !loans.has(x.rec.id) && !x.rec.split && x.rec.c !== null) L().attachLoan(x.rec, { lid: prev.lid }, { p: prev.p });
       exts.add(x.rec.ext); seen.add(x.rec.h);
       state.done[x.rec.ext] = 'i';
       landed.add(x.rec.id);
@@ -192,13 +217,17 @@ App.LedgerMail = (function () {
       added++;
     }
     for (const kid of kids) if (landed.has(kid.parent)) state.tx.push(kid);
+    for (const rec of state.tx) {
+      const ln = landed.has(rec.id) && loans.get(rec.id);
+      if (ln && L().attachLoan(rec, ln.ref, { source: ln.source }) && L().activeLoanPlans(rec.loan.lid).length) loanWarn = true;
+    }
     if (Object.keys(p.alias || {}).length) state.acctAlias = { ...(state.acctAlias || {}), ...p.alias };
     if (added + replaced + updated > 0) {
       state.imports = state.imports || [];
       state.imports.push({ at: Date.now(), file: p.file || FILENAME, from: p.from, to: p.to, added: added + replaced, skipped: p.dup + p.skipped });
     }
     if (added + updated + replaced > 0 || Object.keys(p.alias || {}).length) L().save(state);
-    return { added, updated, replaced };
+    return { added, updated, replaced, loanWarn };
   }
 
   function markDeleted(state, ext) {
@@ -232,7 +261,7 @@ App.LedgerMail = (function () {
     if (!cache || !Array.isArray(cache.items)) return { added: 0, updated: 0 };
     const p = plan(L().getState(), cache.items, { noReplace: true });
     const r = commit({ ...p, replace: [] });
-    return { added: r.added, updated: r.updated };
+    return { added: r.added, updated: r.updated, loanWarn: !!r.loanWarn };
   }
 
   return { FILENAME, plan, commit, importFile, setFromRemote, autoImport, markDeleted };

@@ -3,7 +3,7 @@
  * ======================================================================= */
 (function () {
   const V = App.Views, S = App.Store, C = App.Calc, UI = App.UI, Api = App.Api;
-  App.VERSION = 'v199';
+  App.VERSION = 'v200';
 
   const TAB_ORDER = ['assets', 'portfolio', 'ledger', 'settings'];
   // 記住當前分頁，避免重新整理/下拉時跳回資產
@@ -597,6 +597,7 @@
   App.applyTheme = applyTheme;
 
   function init() {
+    try { S.ensureLiabilityAsOf(); } catch (e) {}
     // 外觀：套用主題;auto 模式下跟隨系統即時切換
     applyTheme();
     try {

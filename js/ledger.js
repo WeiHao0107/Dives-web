@@ -444,6 +444,10 @@ App.Ledger = (function () {
     state.cats = nextCats.cats;
     Object.assign(record, next);
     if (record.split) for (const ch of children(state, record.id)) Object.assign(ch, { d: record.d, ac: record.ac });
+    if (record.loan && (has(patch, 'a') || has(patch, 'd'))) {
+      const old = record.loan;   // 金額或日期變了：退回舊的再依新金額重算（利息維持）
+      if (!attachLoan(record, { lid: old.lid }, { i: old.i })) refundLoan(record);
+    }
     return save(state) ? record : null;
   }
 
@@ -452,6 +456,7 @@ App.Ledger = (function () {
     if (index < 0) return false;
     const record = state.tx[index];
     if (record.parent) return false;   // 子紀錄不能單獨刪，要取消拆分
+    refundLoan(record);
     if (record.split) { removeChildren(state, record.id); delete record.split; }
     if (record.ext && App.LedgerMail) App.LedgerMail.markDeleted(state, record.ext);   // 刪掉的信件項目不會再被自動匯入
     // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來
@@ -493,6 +498,7 @@ App.Ledger = (function () {
   // 把 rec 標成拆分原紀錄並換上新的子紀錄（呼叫端已驗證過 kids）
   function attachSplit(state, rec, kids) {
     removeChildren(state, rec.id);
+    refundLoan(rec);   // 拆分原紀錄不再連動負債
     rec.split = true; rec.rv = 0;
     state.tx.push(...kids);
   }
@@ -514,6 +520,76 @@ App.Ledger = (function () {
     rec.by = 'user';   // 使用者取消的，規則不再自動拆回去
     rec.rv = rec.c === null || !state.cats.some(c => c.id === rec.c) ? 1 : 0;
     return save(state);
+  }
+
+  /* ---------- 貸款連動 ---------- */
+  // 負債餘額只在這裡因紀錄而改動：rec.loan = { lid, p, i, paid }，paid＝實際從餘額扣掉的本金。
+  const round2 = n => Math.round(n * 100) / 100;
+  function findLiability(ref, list) {
+    if (!ref || typeof ref !== 'object') return null;
+    list = list || App.Store.getLiabilities();
+    if (ref.lid) return list.find(l => l && l.id === ref.lid) || null;
+    const name = typeof ref.name === 'string' ? ref.name.trim() : '';
+    return name ? list.find(l => l && (l.name || '').trim() === name) || null : null;
+  }
+
+  // 純函式：本金／利息。source={p,i} 且相加＝金額才採用；否則有年利率就用餘額估；否則利息 0
+  function loanSplit(rec, liab, source) {
+    const amount = rec.a;
+    if (source && Number.isFinite(source.p) && Number.isFinite(source.i) && source.p >= 0 && source.i >= 0 && source.p + source.i === amount) return { p: source.p, i: source.i };
+    let i = 0;
+    if (liab && Number(liab.rate) > 0) i = Math.min(amount, Math.max(0, Math.round((liab.balance || 0) * Number(liab.rate) / 100 / 12)));
+    return { p: amount - i, i };
+  }
+
+  // 把紀錄之前扣掉的 paid 加回負債餘額並移除 loan（不存檔，呼叫端負責存帳本）
+  function refundLoan(rec) {
+    if (!rec || !rec.loan) return false;
+    const { lid, paid } = rec.loan;
+    delete rec.loan;
+    if (paid > 0) {
+      const libs = App.Store.getLiabilities(), l = libs.find(x => x.id === lid);
+      if (l) { l.balance = round2((l.balance || 0) + paid); App.Store.setLiabilities(libs); }
+    }
+    return true;
+  }
+
+  // 連到負債（記憶體內的 rec；負債餘額立即寫入）。先退回舊的 paid 再重算，餘額每筆只扣一次。
+  // opts: { p?, i?, source? }；回傳 rec.loan 或 null（找不到負債／不適用）
+  function attachLoan(rec, ref, opts = {}) {
+    if (!rec || rec.parent || rec.split || !Number.isInteger(rec.a) || rec.a <= 0) return null;
+    App.Store.ensureLiabilityAsOf();
+    const found = findLiability(ref);
+    if (!found || (found.currency && found.currency !== 'TWD')) return null;
+    refundLoan(rec);
+    const libs = App.Store.getLiabilities(), liab = libs.find(l => l.id === found.id);
+    let { p, i } = opts;
+    if (Number.isFinite(p)) { p = Math.min(rec.a, Math.max(0, Math.round(p))); i = rec.a - p; }
+    else if (Number.isFinite(i)) { i = Math.min(rec.a, Math.max(0, Math.round(i))); p = rec.a - i; }
+    else ({ p, i } = loanSplit(rec, liab, opts.source));
+    const paid = rec.d > liab.asOf ? round2(Math.min(p, Math.max(0, liab.balance || 0))) : 0;
+    if (paid > 0) { liab.balance = round2((liab.balance || 0) - paid); App.Store.setLiabilities(libs); }
+    rec.loan = { lid: liab.id, p, i, paid };
+    return rec.loan;
+  }
+
+  function linkLoan(id, lid, parts = {}) {
+    const state = getState(), rec = state.tx.find(r => r.id === id);
+    if (!rec) return null;
+    if (!attachLoan(rec, { lid }, parts)) return null;
+    return save(state) ? rec : null;
+  }
+
+  function unlinkLoan(id) {
+    const state = getState(), rec = state.tx.find(r => r.id === id);
+    if (!rec || !rec.loan) return false;
+    refundLoan(rec);
+    return save(state);
+  }
+
+  // 負債有啟用中的定期繳款計畫（決定 11）
+  function activeLoanPlans(lid) {
+    return App.Store.getRecurringPlans().filter(p => p && p.kind === 'liability' && p.liabilityId === lid && p.enabled !== false);
   }
 
   function clearAll() { return save(emptyState()); }
@@ -715,6 +791,6 @@ App.Ledger = (function () {
     get EXCL() { return names('excl'); },
     UNCAT, DEFAULT_MAP, hash, catByName, save, summarize, parseCsv, parseMoneybook, resolveMap, classify, buildRecords, cleanDesc,
     getCfg, setRules, setLists, setOwn, importRulesFile, commitRulesFile,
-    migrateState, getState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, splitRecord, unsplit, splitParts, attachSplit, children, clearAll, pending, demoState,
+    migrateState, getState, previewImport, commitImport, setMapping, restoreRule, addManual, updateRecord, deleteRecord, splitRecord, unsplit, splitParts, findLiability, loanSplit, attachLoan, refundLoan, linkLoan, unlinkLoan, activeLoanPlans, attachSplit, children, clearAll, pending, demoState,
     coverage, monthHasData, monthComplete, monthSummary, rangeSummary, monthCompare, monthlyAverage, years, yearSummary, yearTable, yoy };
 })();

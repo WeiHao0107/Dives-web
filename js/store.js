@@ -169,6 +169,15 @@ App.Store = (function () {
   // ---- 負債 ----  {id, name, currency, balance}
   function getLiabilities() { return read(K.liab, []); }
   function setLiabilities(a) { write(K.liab, a); }
+  // 貸款連動只扣日期晚於 asOf 的紀錄；舊負債沒有 asOf，第一次補成今天（只寫一次）
+  function ensureLiabilityAsOf() {
+    const list = getLiabilities();
+    if (!list.some(l => l && !l.asOf)) return false;
+    const today = App.Util.isoDate(new Date());
+    for (const l of list) if (l && !l.asOf) l.asOf = today;
+    setLiabilities(list);
+    return true;
+  }
 
   // ---- 股利帳本 ----  {id, symbol, market, amount(淨額,原幣別), date, accountId?, note?, createdAt}
   function getDividends() { return read(K.dividends, []); }
@@ -312,7 +321,7 @@ App.Store = (function () {
     getTwUniverse, setTwUniverse, twUniverseFresh,
     getProxy, setProxy,
     getCashAccounts, setCashAccounts, adjustCashBalance,
-    getLiabilities, setLiabilities,
+    getLiabilities, setLiabilities, ensureLiabilityAsOf,
     getRecurringPlans, setRecurringPlans,
     getDividends, setDividends,
     getNotifications, setNotifications, pushNotification, unreadNotifCount, markNotificationsRead,
