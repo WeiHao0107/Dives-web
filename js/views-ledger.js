@@ -63,7 +63,7 @@ App.ViewsLedger = (function () {
     const table = L.yearTable(tx, cov), ys = table.map(x => x.year);
     const all = recYears(tx), sel = all.includes(lv.year) || ys.includes(lv.year) ? lv.year : all[all.length - 1];
     const rows = table.map(x => x.s), cmps = table.map(x => x.cmp);
-    const C = App.Calc, lastDay = (y, mth) => `${y}-${pad2(mth)}-${pad2(new Date(Date.UTC(y, mth, 0)).getUTCDate())}`;
+    const C = App.Calc, dn = divName(), lastDay = (y, mth) => `${y}-${pad2(mth)}-${pad2(new Date(Date.UTC(y, mth, 0)).getUTCDate())}`;
     table.forEach(x => {
       // months 是完整月份的個數；資料有缺口時不能拿它當曆月編號。
       const endMonth = x.partial ? Math.max(...Array.from({ length: 12 }, (_, i) => i + 1)
@@ -73,7 +73,7 @@ App.ViewsLedger = (function () {
         const to = lastDay(s.year, endMonth);
         const div = C && C.dividendsBetween ? C.dividendsBetween(`${s.year}-01-01`, to).total : 0;
         s.inc += div;
-        s.byInc = Object.assign({}, s.byInc, { 股息: div });
+        s.byInc = Object.assign({}, s.byInc, { [dn]: (s.byInc[dn] || 0) + div });
       });
     });
     const idx = ys.indexOf(sel), r = idx >= 0 ? rows[idx] : null;
@@ -130,15 +130,21 @@ App.ViewsLedger = (function () {
   // 每月支出的分類鈕：三大類，有未分類金額時多一顆；至少一顆被選
   const visCats = r => ALL_CATS().filter(g => g !== NONE || (r && r.byGroup[NONE] > 0));
   // 收入各段的配色跟每月支出一樣：依序用三大類的顏色，「其他」用未分類的灰（收入卡與每月收入圖共用）
+  // 投資的現金股利併進收入的「股息利息」子分類（改名後用新名稱）；那個子分類被刪掉才單獨列「股息」
+  function divName() {
+    const cat = L.getState().cats.find(c => c.id === 'inc.股息利息');
+    return cat ? cat.name : '股息';
+  }
   const INC_COLORS = [...L.GROUPS.map(g => gvar(g.id)), 'var(--nw-oth)'];
   const incColor = (x, i) => x.name === '其他' ? 'var(--chev)' : INC_COLORS[Math.min(i, INC_COLORS.length - 1)];
   const pctStr = (v, total) => { const p = total ? Math.round(v / total * 100) : 0; return (p === 0 && v > 0 ? '<1' : p) + '%'; };
 
-  // 收入：占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」
+  // 收入：占比不到 2% 的類型（與本來就叫「其他」的）併成最後一段「其他」；股息利息再小也單獨列
   function incomeItems(r) {
-    const all = [...L.INCOME_TYPES, '股息'].map(t => ({ name: t, value: r.byInc[t] || 0 })).filter(x => x.value > 0).sort((a, b) => b.value - a.value);
+    const dn = divName();
+    const all = [...new Set([...L.INCOME_TYPES, dn])].map(t => ({ name: t, value: r.byInc[t] || 0 })).filter(x => x.value > 0).sort((a, b) => b.value - a.value);
     const total = all.reduce((a, x) => a + x.value, 0);
-    const big = all.filter(x => x.name !== '其他' && x.value / total >= 0.02);
+    const big = all.filter(x => x.name !== '其他' && (x.name === dn || x.value / total >= 0.02));
     const rest = all.filter(x => !big.includes(x)).reduce((a, x) => a + x.value, 0);
     if (rest >= 500) big.push({ name: '其他', value: rest });
     return { items: big, total };
@@ -171,7 +177,7 @@ App.ViewsLedger = (function () {
   }
   // 每月支出／收入：12 個月，只有「算進這一年」的月份有資料
   function monthData(m) {
-    const sr = monthSeries(m), C = App.Calc, named = sr.all.map(x => x.id).filter(id => id !== '其他');
+    const sr = monthSeries(m), C = App.Calc, dn = divName(), named = sr.all.map(x => x.id).filter(id => id !== '其他');
     let total = 0;
     const months = Array.from({ length: 12 }, (_, i) => {
       const ym = `${m.sel}-${pad2(i + 1)}`, label = String(i + 1);
@@ -183,7 +189,7 @@ App.ViewsLedger = (function () {
         by = Object.assign({}, sum.byInc);
         const end = `${ym}-${pad2(new Date(Date.UTC(m.sel, i + 1, 0)).getUTCDate())}`;
         const div = C && C.dividendsBetween ? C.dividendsBetween(`${ym}-01`, end).total : 0;
-        if (div) by['股息'] = (by['股息'] || 0) + div;
+        if (div) by[dn] = (by[dn] || 0) + div;
         const all = Object.keys(by).reduce((a, k) => a + by[k], 0);
         by['其他'] = all - named.reduce((a, id) => a + (by[id] || 0), 0);
       }

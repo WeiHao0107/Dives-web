@@ -112,7 +112,7 @@ test('年度總覽：不出現任何和前一年的比較', t => {
   assert.doesNotMatch(root.innerHTML, /▲|▼|黑線|lg-where|lg-tile-yoy|比 2025/);
 });
 
-test('年度總覽：收入長條把占比不到 2% 的類型併成「其他」，股息照列', t => {
+test('年度總覽：收入長條把占比不到 2% 的類型併成「其他」，股息併入股息利息照列', t => {
   const state = yearlyState();
   state.tx.push({ id: 'int', d: '2026-06-05', a: 2000, k: 'inc', s: '利息', n: '利息' });
   state.tx.push({ id: 'bonus', d: '2026-06-06', a: 50000, k: 'inc', s: '獎金', n: '獎金' });
@@ -121,14 +121,14 @@ test('年度總覽：收入長條把占比不到 2% 的類型併成「其他」�
   const inc = cardOf(root.innerHTML, 'lg-incbar');
   assert.match(inc, /薪資 <span class="pv">30\.0萬<\/span> 79%/);
   assert.match(inc, /獎金 <span class="pv">5\.0萬<\/span>/);
-  assert.match(inc, /股息 <span class="pv">3\.0萬<\/span>/);
-  assert.match(inc, /其他 <span class="pv">0\.2萬<\/span>/);
-  assert.doesNotMatch(inc, /利息/);
-  assert.ok(inc.indexOf('其他') > inc.indexOf('股息'));
-  assert.equal((inc.match(/<span style="flex:/g) || []).length, 4);
-  // 配色跟每月支出一樣：薪資、獎金、股息依序用三大類的顏色，「其他」用未分類的灰
+  // 舊的「利息」紀錄已轉成股息利息，和投資的現金股利加在一起：3.0 萬 + 0.2 萬
+  assert.match(inc, /股息利息 <span class="pv">3\.2萬<\/span>/);
+  assert.doesNotMatch(inc, /<\/i>利息 /);
+  assert.doesNotMatch(inc, /其他 <span/);
+  assert.equal((inc.match(/<span style="flex:/g) || []).length, 3);
+  // 配色跟每月支出一樣：薪資、獎金、股息利息依序用三大類的顏色
   assert.deepEqual([...inc.matchAll(/<span style="flex:[^;]+;background:([^"]+)"/g)].map(x => x[1]),
-    ['var(--g-need)', 'var(--g-want)', 'var(--g-debt)', 'var(--chev)']);
+    ['var(--g-need)', 'var(--g-want)', 'var(--g-debt)']);
 });
 
 test('年度總覽：支出圓餅三列連到大類內頁，每月支出可複選且至少留一顆', t => {
@@ -543,10 +543,10 @@ test('年度頁：每月圖可切換成收入，分段與收入卡相同、各�
   assert.equal(mtotal(root.innerHTML), '3.0萬');
   click('mkind', 'v', 'inc');
   assert.equal(mtotal(root.innerHTML), '22.1萬');
-  assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="([^"]+)"/g)].map(x => x[1]), ['薪資', '股息', '其他']);
-  // 配色跟每月支出一樣：依序用三大類的顏色，「其他」用未分類的灰
+  assert.deepEqual([...root.innerHTML.matchAll(/data-act="mcat" data-g="([^"]+)"/g)].map(x => x[1]), ['薪資', '股息利息']);
+  // 配色跟每月支出一樣：依序用三大類的顏色；舊的「利息」已併入股息利息，沒有「其他」
   assert.match(mchart.innerHTML, /fill:var\(--g-need\)/);
-  assert.match(mchart.innerHTML, /fill:var\(--chev\)/);
+  assert.match(mchart.innerHTML, /fill:var\(--g-want\)/);
   assert.doesNotMatch(mchart.innerHTML, /--c-inc/);
   click('mcat', 'g', '薪資');
   assert.equal(mtotal(root.innerHTML), '2.1萬');
@@ -598,4 +598,14 @@ test('每月圖：平均線與右端「均」標籤，月均只算有資料的�
   assert.match(c.innerHTML, /class="avg"/);
   assert.match(c.innerHTML, /class="avg-t"[^>]*>均 2<\/text>/);
   assert.doesNotMatch(c.innerHTML, /月均/);
+});
+
+test('年度總覽：股息利息占比不到 2% 也單獨列，投資股利與銀行利息加在一起', t => {
+  const state = yearlyState();
+  state.tx.push({ id: 'bank-int', d: '2026-06-05', a: 400, k: 'inc', s: '股息利息', n: '虛構利息' });
+  const { root, click } = ledgerView(t, state, [{ symbol: '2330', date: '2026-11-30', amount: 600 }]);
+  click('year', 'year', '2026');
+  const inc = cardOf(root.innerHTML, 'lg-incbar');
+  assert.match(inc, /股息利息 <span class="pv">0\.1萬<\/span>/);
+  assert.doesNotMatch(inc, /其他 <span/);
 });
