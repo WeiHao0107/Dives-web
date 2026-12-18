@@ -1162,6 +1162,10 @@ button.imp-sel { border: 0; font-family: inherit; cursor: pointer; max-width: 55
 .lg-sumt b { display: block; font-size: 18px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
 .lg-sumt.on { border-color: var(--gc); background: color-mix(in srgb, var(--gc) 10%, var(--card)); }
 .lg-ch { font-size: 13px; font-weight: 700; color: var(--sub); padding: 2px 4px 0; }
+.lg-vh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lg-vh .lg-ch { padding: 0 4px; }
+.seg-sm .seg-btn { padding: 4px 12px; font-size: 12px; }
+.lg-fit .lg-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .cat-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--divider); }
 .cat-row:last-child { border-bottom: none; }
 .cat-row.go { cursor: pointer; }

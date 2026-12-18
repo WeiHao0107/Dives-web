@@ -301,7 +301,8 @@ App.ViewsLedger = (function () {
     const tile = (k, label, v, color) => `<button class="lg-sumt${lv.lkind === k ? ' on' : ''}" data-act="lkind" data-v="${k}" style="--gc:${color}"><small>${label}</small><b><span class="pv">${fmt(v)}</span></b></button>`;
     return `<div class="lg-sum">${tile('inc', '收入', inc, 'var(--c-inc)')}${tile('exp', '支出', exp, 'var(--g-need)')}</div>`;
   }
-  const viewSegHtml = () => `<div class="seg seg-wide">${[['cats', '分類'], ['items', '明細']].map(([v, t]) => `<button class="seg-btn${lv.lview === v ? ' active' : ''}" data-act="lview" data-v="${v}">${t}</button>`).join('')}</div>`;
+  // 標題列：左邊「支出分類／支出明細」，右邊小的分類／明細切換
+  const viewSegHtml = () => `<div class="lg-vh"><span class="lg-ch">${lv.lkind === 'inc' ? '收入' : '支出'}${lv.lview === 'cats' ? '分類' : '明細'}</span><div class="seg seg-sm">${[['cats', '分類'], ['items', '明細']].map(([v, t]) => `<button class="seg-btn${lv.lview === v ? ' active' : ''}" data-act="lview" data-v="${v}">${t}</button>`).join('')}</div></div>`;
 
   // 分類：每個細項一列（依金額大到小）；收入多一列不可點的投資股利
   function catsHtml() {
@@ -316,15 +317,15 @@ App.ViewsLedger = (function () {
     if (div > 0) list.push({ div: true, name: '投資股利', color: 'var(--c-inc)', v: div });
     list.sort((a, b) => b.v - a.v);
     const total = list.reduce((a, c) => a + c.v, 0), mx = Math.max(...list.map(c => c.v), 1);
-    const head = `<div class="lg-ch">${inc ? '收入分類' : '支出分類'}</div>`;
-    if (!list.length) return head + '<div class="card"><div class="empty" style="padding:24px 8px">這段期間沒有紀錄</div></div>';
+    // 清單自己捲動（跟明細一樣），上面的期間、收支卡和標題列固定不動
+    if (!list.length) return '<div class="lg-scroll"><div class="card"><div class="empty" style="padding:24px 8px">這段期間沒有紀錄</div></div></div>';
     const row = c => {
       const tile = c.div ? '股利' : c.s === NOSUB ? '未分' : (SHORT[c.s] || String(c.s).slice(0, 2));
       const sub = c.div ? '現金股利' : `${c.n} 筆明細`;
       const attrs = c.div ? 'class="cat-row"' : `class="cat-row go" data-act="cat" data-g="${esc(c.g)}" data-s="${esc(c.s)}"`;
       return `<div ${attrs} style="--gc:${c.color}"><span class="tile">${esc(tile)}</span><div class="cat-main"><div class="cat-top"><b>${esc(c.name)}</b><small>${sub}</small></div><div class="cat-bar"><i style="width:${(c.v / mx * 100).toFixed(1)}%"></i></div></div><div class="cat-r"><b><span class="pv">${fmt(c.v)}</span></b><small>${pctStr(c.v, total)}</small></div></div>`;
     };
-    return head + `<div class="card pad0">${list.map(row).join('')}</div>`;
+    return `<div class="lg-scroll"><div class="card pad0">${list.map(row).join('')}</div></div>`;
   }
 
   // 範圍：預設只看所選期間；搜尋或「待確認」時看全部年份（待確認不受種類限制，外幣的待確認是不計入）
