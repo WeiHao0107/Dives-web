@@ -459,7 +459,7 @@ App.ViewsLedger = (function () {
     const srcNote = () => {
       if (!edit || rec.src === 'manual' && rec.by === 'user') return edit ? '<div class="hint" style="margin-bottom:6px">分類來源：手動</div>' : '';
       const rl = rec.by === 'rule' ? L.getCfg(L.getState()).rules.find(x => x.id === rec.rule) : null;
-      const label = rec.by === 'user' ? '手動' : rec.by === 'rule' ? '規則：' + (rl ? rl.name || '未命名規則' : '（已刪除的規則）') : '麻布對應';
+      const label = rec.by === 'user' && rec.rf && rec.rf.was && rec.k === 'x' ? '已退款，和退款一起不計入' : rec.by === 'user' ? '手動' : rec.by === 'rule' ? '規則：' + (rl ? rl.name || '未命名規則' : '（已刪除的規則）') : '麻布對應';
       return `<div class="hint" style="margin-bottom:6px">分類來源：${esc(label)}${rec.by === 'user' ? ' <button class="btn btn-ghost" id="rf-restore">恢復成規則判斷</button>' : ''}</div>`;
     };
     const body = `${srcNote()}${edit && rec.rv === 1 ? `<div class="rf-note">${esc(pendingNote(rec))}</div>` : ''}

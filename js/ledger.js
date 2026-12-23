@@ -457,6 +457,7 @@ App.Ledger = (function () {
     const record = state.tx[index];
     if (record.parent) return false;   // 子紀錄不能單獨刪，要取消拆分
     refundLoan(record);
+    if (record.hint === 'refund' && App.LedgerMail) App.LedgerMail.unsettleRefund(state, record);
     if (record.split) { removeChildren(state, record.id); delete record.split; }
     if (record.ext && App.LedgerMail) App.LedgerMail.markDeleted(state, record.ext);   // 刪掉的信件項目不會再被自動匯入
     // 匯入的紀錄不能真的刪掉：雜湊還在，重匯才會被略過；改成不計入保留下來

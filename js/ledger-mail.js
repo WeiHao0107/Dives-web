@@ -81,7 +81,7 @@ App.LedgerMail = (function () {
   }
 
   function plan(state, items, opts = {}) {
-    const out = { add: [], kids: [], loans: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, from: null, to: null, file: opts.file || FILENAME };
+    const out = { add: [], kids: [], loans: [], update: [], replace: [], dup: 0, keptUser: 0, skipped: 0, review: 0, alias: {}, desc: {}, from: null, to: null, file: opts.file || FILENAME };
     const cfg = getCfg(state), done = state.done || {};
     const alias = { ...(state.acctAlias || {}) };
     const list = (Array.isArray(items) ? items : []).filter(it => {
@@ -89,6 +89,7 @@ App.LedgerMail = (function () {
       out.skipped++;
       return false;
     });
+    for (const it of list) if (it.desc) out.desc[it.id] = it.desc;   // 信上的原文：紀錄名稱可能被規則或使用者改過
     for (const it of list) if (it.mbac && it.acct) { alias[it.mbac] = it.acct; out.alias[it.mbac] = it.acct; }
     // 麻布貸款帳戶的「本金」「利息」列：同一天相加＝還款金額時，當作連動的本金／利息來源（這些列本身不入帳）
     const loanRows = new Map();
@@ -181,6 +182,43 @@ App.LedgerMail = (function () {
     return out;
   }
 
+  // 刷卡退款入帳：退款本身不計入，所以同帳戶、同金額、同商店、較早（90 天內）的那筆消費也一起不計入。
+  // 退款沒寫商店時，符合的消費只有一家才配；一筆退款只抵最近一筆。原分類記在 rf.was，刪掉退款時還原。
+  function settleRefund(state, refund, descs) {
+    if (refund.hint !== 'refund' || refund.sg < 0 || refund.a === null || refund.k !== 'x' || refund.split) return;
+    const shop = r => R().norm(String(descs[r.ext] || r.n || '').normalize('NFKC').trim().replace(/^刷卡(?:退款|退貨|消費)\s*/, ''));
+    const when = r => r.d + (r.time || '');
+    const want = shop(refund);
+    const cands = state.tx.filter(r => {
+      if (r.hint !== 'card' || r.sg > 0 || r.a !== refund.a || r.ac !== refund.ac || r.rf || r.split || r.parent || r.loan || r.s === '已刪除') return false;
+      const gap = dayNum(refund.d) - dayNum(r.d);
+      if (gap < 0 || gap > 90 || (gap === 0 && r.time && refund.time && r.time > refund.time)) return false;
+      return !want || shop(r) === want;
+    });
+    if (!cands.length || new Set(cands.map(shop)).size > 1) return;
+    const orig = cands.reduce((a, b) => (when(b) >= when(a) ? b : a));
+    orig.rf = { id: refund.id };
+    if (orig.k === 'x') return;   // 本來就不計入，只記下已抵過
+    orig.rf.was = { c: orig.c, by: orig.by, rule: orig.rule, rv: orig.rv };
+    delete orig.rule;
+    // by:'user'：規則重跑、對帳單升級都不再改回去
+    Object.assign(orig, { c: refund.c, ...C().derive(refund.c, state.cats, orig.sg), by: 'user', rv: 0 });
+    if (refund.c === null) Object.assign(orig, { k: 'x', s: refund.s });
+  }
+
+  // 退款被刪掉 → 原消費恢復成原本的分類（之後使用者自己改過的不動）
+  function unsettleRefund(state, refund) {
+    for (const r of state.tx) {
+      if (!r.rf || r.rf.id !== refund.id) continue;
+      const was = r.rf.was;
+      delete r.rf;
+      if (!was || r.k !== 'x' || r.by !== 'user') continue;
+      const c = state.cats.some(x => x.id === was.c) ? was.c : null;
+      Object.assign(r, { c, ...C().derive(c, state.cats, r.sg), by: was.by, rv: c === null ? 1 : was.rv || 0 });
+      if (was.rule) r.rule = was.rule;
+    }
+  }
+
   function commit(p) {
     const state = L().getState();
     state.done = state.done || {};
@@ -216,6 +254,8 @@ App.LedgerMail = (function () {
       landed.add(rec.id);
       added++;
     }
+    const fresh = new Set(p.add.map(r => r.id));
+    for (const rec of state.tx.filter(r => fresh.has(r.id) && r.hint === 'refund').sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0))) settleRefund(state, rec, p.desc || {});
     for (const kid of kids) if (landed.has(kid.parent)) state.tx.push(kid);
     for (const rec of state.tx) {
       const ln = landed.has(rec.id) && loans.get(rec.id);
@@ -264,5 +304,5 @@ App.LedgerMail = (function () {
     return { added: r.added, updated: r.updated, loanWarn: !!r.loanWarn };
   }
 
-  return { FILENAME, plan, commit, importFile, setFromRemote, autoImport, markDeleted };
+  return { FILENAME, plan, commit, importFile, setFromRemote, autoImport, markDeleted, unsettleRefund };
 })();

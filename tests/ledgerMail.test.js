@@ -228,3 +228,85 @@ test('未分類的流入算在收入（未分類），不會灌進支出', () =>
   assert.deepEqual(C.derive(null, L.getState().cats, 1), { k: 'inc', g: null, s: '未分類' });
   assert.deepEqual(C.derive(null, L.getState().cats), { k: 'exp', g: null, s: '未分類' });
 });
+
+/* ---------- 刷卡退款：連原消費一起不計入 ---------- */
+const refundRule = { id: 'r-refund', on: true, when: { hint: ['refund'] }, then: { c: 'excl.退款' } };
+const withRefundRule = () => { const s = fresh(); s.rules = [refundRule, ...rules]; L.save(s); };
+const back = (id, patch = {}) => item(id, { date: '2027-01-07', amt: 120, desc: '刷卡退款 虛構小吃', hint: 'refund', ...patch });
+const byExt = () => Object.fromEntries(L.getState().tx.map(r => [r.ext, r]));
+
+test('退款入帳 → 原消費一起不計入，支出與收入都是 0；之後規則重跑、對帳單升級都不會改回去', () => {
+  withRefundRule();
+  run([item('b1'), item('keep', { amt: -80 })]);
+  run([back('rf1')]);
+  let by = byExt();
+  assert.deepEqual([by.b1.c, by.b1.k, by.b1.rv, by.b1.rf.id], ['excl.退款', 'x', 0, by.rf1.id]);
+  assert.equal(by.keep.c, 'need.飲食');
+  assert.deepEqual([L.summarize(L.getState().tx).exp, L.summarize(L.getState().tx).inc], [80, 0]);
+  const st = L.getState();
+  App.LedgerRules.applyRerun(st, App.LedgerRules.rerun(st, L.getCfg(st)).changes); L.save(st);
+  run([item('b1', { final: true, time: '12:30' })]);
+  assert.equal(byExt().b1.c, 'excl.退款');
+});
+
+test('消費與退款同一批、手動改過分類或還沒分類的消費，也一起不計入', () => {
+  withRefundRule();
+  run([back('rf1'), item('b1')]);
+  assert.equal(byExt().b1.k, 'x');
+  run([item('b2', { amt: -55, desc: '無人認識' }), item('b3', { amt: -66 })]);
+  L.updateRecord(byExt().b3.id, { c: 'want.美食' });
+  run([back('rf2', { amt: 55, desc: '刷卡退貨 無人認識' }), back('rf3', { amt: 66 })]);
+  assert.deepEqual([byExt().b2.k, byExt().b2.rv, byExt().b3.k], ['x', 0, 'x']);
+});
+
+test('對不上就不動：金額、帳戶、商店不同，消費比退款晚，或超過 90 天', () => {
+  withRefundRule();
+  run([item('n1', { amt: -121 }), item('n2', { acct: '示範帳戶乙' }), item('n3', { desc: '虛構小吃二店' }),
+    item('n4', { date: '2027-01-08' }), item('n5', { date: '2027-01-07', time: '10:00' }), item('n6', { date: '2026-10-01' }), item('n7', { hint: 'transfer' })]);
+  run([back('rf1', { time: '09:00' })]);
+  assert.deepEqual(L.getState().tx.filter(r => r.rf), []);
+});
+
+test('退款沒寫商店：只有一家符合才配，兩家以上不猜', () => {
+  withRefundRule();
+  run([item('b1'), item('b2', { amt: -200, desc: '甲店' }), item('b3', { amt: -200, desc: '乙店' })]);
+  run([back('rf1', { desc: '刷卡退款' }), back('rf2', { desc: '刷卡退款', amt: 200 })]);
+  const by = byExt();
+  assert.deepEqual([by.b1.rf.id, by.b2.rf, by.b3.rf], [by.rf1.id, undefined, undefined]);
+});
+
+test('同店同金額買兩次：一筆退款只抵最近一筆，再退一筆才抵另一筆', () => {
+  withRefundRule();
+  run([item('b1', { date: '2027-01-04' }), item('b2', { date: '2027-01-06' })]);
+  run([back('rf1')]);
+  assert.deepEqual([byExt().b1.k, byExt().b2.k], ['exp', 'x']);
+  run([back('rf1'), back('rf2', { date: '2027-01-08' })]);
+  assert.equal(byExt().b1.k, 'x');
+});
+
+test('規則把消費改名後仍用信上的商店比對', () => {
+  const s = fresh();
+  s.rules = [refundRule, { ...rules[0], then: { c: 'need.飲食', name: { set: '午餐' } } }]; L.save(s);
+  run([item('b1')]);
+  run([item('b1'), back('rf1')]);
+  assert.equal(byExt().b1.k, 'x');
+});
+
+test('退款本身有算進收支（沒有排除規則）→ 原消費照算', () => {
+  const s = fresh(); s.rules = rules; L.save(s);
+  run([item('b1'), back('rf1', { desc: '刷卡退款' })]);
+  assert.equal(byExt().b1.k, 'exp');
+});
+
+test('使用者把原消費改回來後不會再被改；刪掉退款則原消費恢復計入', () => {
+  withRefundRule();
+  run([item('b1')]); run([back('rf1')]);
+  L.updateRecord(byExt().b1.id, { c: 'want.美食' });
+  run([item('b1'), back('rf1')]);
+  assert.equal(byExt().b1.c, 'want.美食');
+
+  run([item('b2', { amt: -90 }), back('rf2', { amt: 90 })]);
+  assert.equal(byExt().b2.k, 'x');
+  L.deleteRecord(byExt().rf2.id);
+  assert.deepEqual([byExt().b2.c, byExt().b2.by, byExt().b2.rf], ['need.飲食', 'rule', undefined]);
+});
